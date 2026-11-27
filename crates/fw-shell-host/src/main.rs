@@ -70,8 +70,11 @@ const HTML: &str = r#"<!doctype html>
   let frameId = null;
   let tested = false;
   const $ = (id) => document.getElementById(id);
+  // Apps CSD (ex.: GNOME Calculator) já desenham sua própria barra: não
+  // dobrar a moldura. O compositor publica `decorations` no modelo (M5-03+).
   const clientWindow = () => Object.values(state.windows || {})
-    .find((window) => window.app_id !== SHELL_APP_ID && !window.minimized);
+    .find((window) => window.app_id !== SHELL_APP_ID && !window.minimized
+                      && window.decorations !== 'client');
 
   function maybeTestCommand() {
     if (tested) return;
@@ -140,20 +143,26 @@ const HTML: &str = r#"<!doctype html>
     if (rects.length) window.fw.holes('main', rects);
   }
 
+  const BAR_HEIGHT = 34;
+  function positionFrame(g) {
+    const frame = $('frame');
+    // A barra fica ACIMA do cliente, não sobre ele.
+    frame.style.left = g.x + 'px';
+    frame.style.top = (g.y - BAR_HEIGHT) + 'px';
+    frame.style.width = g.width + 'px';
+    frame.style.height = (g.height + BAR_HEIGHT) + 'px';
+    sendHoles();
+  }
+
   function renderFrame() {
     const window = clientWindow();
     const frame = $('frame');
     if (!window) { frame.hidden = true; sendHoles(); return; }
     frame.hidden = false;
-    const g = window.geometry || { x: 0, y: 0, width: 1, height: 1 };
-    frame.style.left = g.x + 'px';
-    frame.style.top = g.y + 'px';
-    frame.style.width = g.width + 'px';
-    frame.style.height = g.height + 'px';
+    positionFrame(window.geometry || { x: 0, y: 0, width: 1, height: 1 });
     $('bar-title').textContent = window.title || window.app_id;
     $('btn-max').textContent = window.maximized ? '❐' : '□';
     frameId = window.id;
-    sendHoles();
   }
 
   function render() {
@@ -177,6 +186,11 @@ const HTML: &str = r#"<!doctype html>
     }
     if (message.type === 'event' && message.name === 'keybind') {
       $('event').textContent = 'atalho: n=' + (message.data && message.data.n !== undefined ? message.data.n : '?');
+    }
+    if (message.type === 'event' && message.name === 'window:grab'
+        && message.data && message.data.id === frameId && message.data.geometry) {
+      // Segue o compositor no mesmo frame do evento, sem esperar o patch.
+      positionFrame(message.data.geometry);
     }
   });
 

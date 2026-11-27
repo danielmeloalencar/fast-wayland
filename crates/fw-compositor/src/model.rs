@@ -37,6 +37,8 @@ pub struct WindowState {
     pub minimized: bool,
     pub maximized: bool,
     pub fullscreen: bool,
+    /// `server` = o shell desenha a moldura; `client` = app com CSD.
+    pub decorations: String,
 }
 
 /// Estado de um workspace.
@@ -190,6 +192,7 @@ mod tests {
             minimized: false,
             maximized: false,
             fullscreen: false,
+            decorations: "server".to_owned(),
         }
     }
 

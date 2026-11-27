@@ -20,6 +20,8 @@ export interface WindowState {
   minimized: boolean;
   maximized: boolean;
   fullscreen: boolean;
+  /** `server` = o shell desenha a moldura; `client` = app com CSD. */
+  decorations?: string;
 }
 
 export interface WorkspaceState {

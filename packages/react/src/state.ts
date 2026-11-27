@@ -96,7 +96,7 @@ export function adaptWindows(state: DesktopState, client: IpcClient): FwWindow[]
     fullscreen: wire.fullscreen,
     floating: false,
     urgent: Boolean(state.urgency?.[wire.id]),
-    decorations: "server",
+    decorations: wire.decorations === "client" ? "client" : "server",
     focus: () => command(client, "focus", { id: wire.id }),
     close: () => command(client, "close", { id: wire.id }),
     minimize: () => command(client, "minimize", { id: wire.id, enabled: true }),

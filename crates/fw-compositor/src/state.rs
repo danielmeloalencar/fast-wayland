@@ -16,7 +16,10 @@ use smithay::{
         Seat, SeatState,
     },
     output::Output,
-    reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as ToplevelState,
+    reexports::wayland_protocols::xdg::{
+        decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
+        shell::server::xdg_toplevel::State as ToplevelState,
+    },
     reexports::{
         calloop::{EventLoop, LoopSignal},
         wayland_server::{
@@ -696,7 +699,11 @@ impl FwState {
     /// Reconstroi o modelo a partir do Space/outputs e acumula patches por
     /// slice para o shell (M2-03). A transmissão real fica em M2-04/M3.
     // escala em porcentagem é positiva e pequena; o clamp evita truncamento.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::too_many_lines
+    )]
     pub fn sync_model(&mut self) {
         let mut next = DesktopState::default();
         let output_name = self
@@ -776,6 +783,20 @@ impl FwState {
                     smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen,
                 )
             });
+            let decorations = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|data| data.lock().ok().map(|guard| guard.current.decoration_mode))
+            })
+            .flatten();
+            // Clientes que nunca negociaram xdg-decoration desenham a própria
+            // barra (CSD); só quem pediu ServerSide recebe moldura do shell.
+            let decorations = match decorations {
+                Some(Mode::ServerSide) => "server",
+                _ => "client",
+            }
+            .to_owned();
             next.windows.insert(
                 id.clone(),
                 WindowState {
@@ -793,6 +814,7 @@ impl FwState {
                     minimized: minimized.contains(window),
                     maximized,
                     fullscreen,
+                    decorations,
                 },
             );
             next.urgency
