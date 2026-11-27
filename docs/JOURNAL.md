@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-03
+- Entregue: seat configurável (`FW_XKB_LAYOUT=br(abnt2)`, `FW_XKB_OPTIONS`, `FW_KEYBOARD_REPEAT_DELAY/RATE`) e `FW_CURSOR_THEME/SIZE`; novo `cursor.rs` com loader Xcursor + cache + elementos de render (surface/nomeado) e hotspot; protocolo `wp_cursor_shape_v1` (`CursorShapeManagerState` + `delegate_cursor_shape!` + `TabletSeatHandler`) ligado ao `SeatHandler::cursor_image`; cursor desenhado acima das janelas nos backends winit e DRM.
+- Descoberto: Smithay 0.7 **não** tem loader de tema e não expõe `CursorShapeSurfaceData`/`WaylandCursorSurface` — `CursorImageStatus::Named` só carrega o nome Xcursor; `wayland-cursor` exige conexão client-side. Solução: dependência exata `xcursor =0.3.11` (já resolvida no lockfile) lendo arquivos do tema + `MemoryRenderBuffer`/`ImportMem`; `Fourcc::Abgr8888` com `pixels_rgba` casa com GL_RGBA no GLES do Smithay. O hook de forma é `SeatHandler::cursor_image`, disparado pelo `set_shape` com validação de serial.
+- Evidência: `FW_XKB_LAYOUT='br(abnt2)' FW_CURSOR_THEME=Adwaita ...` → `XkbConfig { layout: "br", variant: "abnt2" }`, `Loaded Keymap name="Portuguese (Brazil)"`, `wp_cursor_shape_v1 registrado`, `cursor Default carregado do tema (24px)`; `--selftest` com 2 clientes → foco + `move_first_window: delta=(40,30)`; `scripts/check.sh` verde (15 testes Rust no bin).
+- Decisão: nenhuma ADR nova (cursor-shape/tema já previstos em ARCHITECTURE §4/§8). Trocar repeat em runtime exigiria recriar o teclado (Smithay 0.7 não tem setter público).
+- Limitação: digitação/movimento com periféricos físicos fica para validação de sessão em TTY (M1-09/G1); aqui o caminho de input é o do spike (winit/libinput) e foco/movimento foram exercitados programaticamente. Logs EGL `BAD_DISPLAY` no teardown do watchdog continuam conhecidos.
+- Próximo: M1-04 (xdg-shell completo + xdg-decoration).
+
 ### 2026-11-27 · @opencode · M1-02
 - Entregue: `outputs.rs` (escala fracionária por conector, layout lado a lado, reconciliação pura de hotplug Added/Removed/Moved/Resized/Rescaled + 7 testes), `--output-scale`/`--output-test`/`FW_OUTPUT_SCALE`, escala aplicada no output winit e backend DRM reescrito com um `Output` global + surface + damage tracker por conector, VBlank por CRTC, re-scan via `UdevBackend` e frame callbacks filtrados pelo output.
 - Descoberto: Smithay 0.7 expõe `Scale::{Integer,Fractional,Custom}` em `Output::change_current_state`, mas `DrmEvent` só tem VBlank/Error — hotplug precisa vir do `UdevBackend` (`Added/Changed/Removed`) com re-sondagem dos conectores (`get_connector(handle, true)`). CRTCs são escolhidos em ordem (atual → encoders → livres) sem reutilização; GPU adicional é ignorada com aviso (multi-GPU → M9-05). `Output::create_global` devolve `GlobalId` (em `wayland_server::backend`) que precisa ser removido no unplug.

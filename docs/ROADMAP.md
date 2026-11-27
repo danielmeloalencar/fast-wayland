@@ -22,7 +22,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 ## M1 — Compositor core (Rust)
 - [x] M1-01 · Estrutura `fw-compositor` (loop calloop, estado, tracing, config) · G0 · compila, `--help`/`--version`, logs tracing e config via FW_*
 - [x] M1-02 · Backends udev/DRM e winit selecionáveis, multi-output, hotplug, escala fracionária · M1-01 · hotplug de monitor sem crash (teste hw; simulação automatizada + teste real delegado ao humano)
-- [~ @opencode 2026-11-27] M1-03 · Seat: libinput, keymap, repeat, cursor temas, cursor-shape · M1-01 · digitar/mover em clientes; teclado ABNT2/US
+- [x] M1-03 · Seat: libinput, keymap, repeat, cursor temas, cursor-shape · M1-01 · digitar/mover em clientes; teclado ABNT2/US
 - [ ] M1-04 · xdg-shell completo (toplevel, popup, estados max/min/fullscreen, configure/ack) + xdg-decoration (SSD) · M1-01 · weston-terminal, foot, Firefox, GTK4/Qt abrem e redimensionam
 - [ ] M1-05 · Z-order, foco, ativação (xdg-activation), pointer-constraints, relative-pointer · M1-04 · jogo/Blender captura mouse
 - [ ] M1-06 · Clipboard, primary selection, drag-and-drop (data-device) · M1-04 · copiar/colar entre 2 apps; DnD
