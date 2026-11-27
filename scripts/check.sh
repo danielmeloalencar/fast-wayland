@@ -26,6 +26,12 @@ fail() {
   exit 1
 }
 
+# ── Repo ──────────────────────────────────────────────
+
+step "Repo: status.sh (regressão INF-01)"
+scripts/test-status.sh || fail "status.sh regression failed"
+ok "status.sh"
+
 # ── Rust ──────────────────────────────────────────────
 
 step "Rust: cargo fmt --check"

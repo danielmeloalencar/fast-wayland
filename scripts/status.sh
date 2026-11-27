@@ -9,6 +9,7 @@ cd "$ROOT"
 
 ROADMAP="${FW_ROADMAP:-docs/ROADMAP.md}"
 OUTPUT="${FW_STATUS:-docs/STATUS.md}"
+ADR_DIR="${FW_ADR_DIR:-docs/adr}"
 [ -f "$ROADMAP" ] || { echo "status.sh: $ROADMAP not found" >&2; exit 1; }
 
 TMP="$(mktemp)"
@@ -36,8 +37,11 @@ awk -F ' · ' '
   if (phase == "W11") phase = "M7-W"
   ids[++ntasks] = id
   mark[id] = substr(state, 1, 1)
-  # Itens cancelados pelo usuário não contam como pendentes para o gate da fase.
-  if (state ~ /^item-cancelado/) mark[id] = "x"
+  # "[ ]" yields a single space; treat it as pending (otherwise substr is empty).
+  if (mark[id] == "") mark[id] = " "
+  # "[- ...]" is resolved (cancelado/adiado): it must not block a phase/gate
+  # nor appear as pending. "[! ...]" stays blocked and is reported separately.
+  if (mark[id] == "-") mark[id] = "x"
   state_full[id] = state
   phase_of[id] = phase
   deps_of[id] = fields[3]
@@ -95,16 +99,21 @@ phase_done() {
 }
 
 gate_done() {
-  local gate="$1" groups
+  local gate="$1" groups need_hw=0 phase n
   case "$gate" in
     G0) groups="M0" ;;
-    G1) groups="M1 M2 M3" ;;
+    G1) groups="M1 M2 M3"; need_hw=1 ;;
     G2) groups="M4 M5" ;;
     G3) groups="M7 M7-W" ;;
     G4) groups="M6 M7 M7-W M8 M9" ;;
     *) return 1 ;;
   esac
-  local phase
+  # G1 also requires the hardware checks HW-01..HW-08 to be confirmed by a human.
+  if [ "$need_hw" -eq 1 ]; then
+    for n in 01 02 03 04 05 06 07 08; do
+      [ "${MARK[HW-$n]:-?}" = "x" ] || return 1
+    done
+  fi
   for phase in $groups; do
     phase_done "$phase" || return 1
   done
@@ -134,28 +143,27 @@ for p in "${PHASES[@]}"; do
   fi
 done
 
+strip_md() {
+  printf '%s' "$1" | sed -E 's/\*\*//g; s/^[[:space:]]+//'
+}
+
 current_gate="todos atingidos"
 for g in "${GATES[@]}"; do
   if ! gate_done "$g"; then
-    current_gate="${g} (${GATE_DESC[$g]%% (*}) — não atingido"
+    current_gate="${g} ($(strip_md "${GATE_DESC[$g]%% (*}")) — não atingido"
     break
   fi
 done
 
+# First eligible task in ROADMAP order (protocolo do AGENTS.md), not merely
+# in the current phase — infraestrutura e fases futuras podem ser o caminho crítico.
 next_task="nenhuma tarefa elegível"
-# Primeiro procura na fase atual; se ela não tiver tarefas elegíveis, procura
-# em qualquer fase (o protocolo do AGENTS.md não restringe à fase atual).
-for scope in current all; do
-  for t in "${TASKS[@]}"; do
-    [ "${MARK[$t]}" = " " ] || continue
-    if [ "$scope" = current ] && [ "${PHASE[$t]}" != "$current_phase_id" ]; then
-      continue
-    fi
-    if deps_done "$t"; then
-      next_task="$t"
-      break 2
-    fi
-  done
+for t in "${TASKS[@]}"; do
+  [ "${MARK[$t]}" = " " ] || continue
+  if deps_done "$t"; then
+    next_task="$t"
+    break
+  fi
 done
 
 in_progress=()
@@ -169,14 +177,52 @@ for t in "${TASKS[@]}"; do
   esac
 done
 
-decisions="ADR-001 (modelo de processo do WebKit), ADR-003 (sincronização de geometria), ADR-004 (input/holes) — dependem dos spikes M0-04..M0-09"
-if compgen -G "docs/adr/*.md" > /dev/null; then
-  drafts="$(for f in docs/adr/*.md; do grep -qi 'rascunho' "$f" && basename "$f" .md; done | grep -oE 'ADR-[0-9]{3}' | sort -u | paste -sd, - || true)"
-  [ -z "$drafts" ] || decisions="$decisions; rascunhos em docs/adr/: $drafts"
+# "Decisões abertas" vem do campo Status: dos ADRs. ADRs aceitos/finais não
+# são listados como decisão em aberto.
+adrs_final=()
+adrs_open=()
+if [ -d "$ADR_DIR" ]; then
+  for f in "$ADR_DIR"/*.md; do
+    [ -e "$f" ] || continue
+    id="$(basename "$f" .md | grep -oE 'ADR-[0-9]{3}' || true)"
+    [ -n "$id" ] || continue
+    line="$(grep -im1 -E '^[[:space:]]*([-*][[:space:]]*)?\*{0,2}Status[\*:]*' "$f" || true)"
+    value=""
+    if [ -n "$line" ]; then
+      # Aceita tanto "Status: valor" quanto "**Status:** valor".
+      value="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*([-*][[:space:]]*)?\*{0,2}Status[\*:]*[[:space:]]*//I' | sed 's/[[:space:]]*$//')"
+    fi
+    if printf '%s' "$value" | grep -qiE 'aceit|aprovad|final'; then
+      adrs_final+=("$id")
+    else
+      adrs_open+=("$id (${value:-sem campo Status:})")
+    fi
+  done
+fi
+if [ ${#adrs_open[@]} -eq 0 ]; then
+  if [ ${#adrs_final[@]} -eq 0 ]; then
+    decisions="nenhuma ADR encontrada"
+  else
+    decisions="nenhuma ADR em aberto (finais: $(printf '%s\n' "${adrs_final[@]}" | sort -u | paste -sd, - | sed 's/,/, /g'))"
+  fi
+else
+  decisions="$(printf '%s\n' "${adrs_open[@]}" | paste -sd, - | sed 's/,/, /g')"
+fi
+
+# Verificações em hardware ainda não confirmadas por humano.
+hw_pending=()
+for t in "${TASKS[@]}"; do
+  [ "${PHASE[$t]}" = "HW" ] || continue
+  [ "${MARK[$t]}" = "x" ] || hw_pending+=("$t")
+done
+if [ ${#hw_pending[@]} -eq 0 ]; then
+  hardware_pending="nenhuma"
+else
+  hardware_pending="${#hw_pending[@]} item(ns) — $(printf '%s\n' "${hw_pending[@]}" | paste -sd, - | sed 's/,/, /g')"
 fi
 
 hardware="Debian trixie, máquina real — registrar GPU/driver/versões em M0-03"
-ADR_ENV="docs/adr/ADR-000-ambiente.md"
+ADR_ENV="$ADR_DIR/ADR-000-ambiente.md"
 if [ -f "$ADR_ENV" ]; then
   field() {
     grep -m1 -F "| $1 |" "$ADR_ENV" | awk -F'|' '{gsub(/^ +| +$/, "", $3); print $3}' || true
@@ -191,7 +237,7 @@ if [ -f "$ADR_ENV" ]; then
 fi
 
 {
-  echo "# STATUS (gerado por scripts/status.sh a partir de docs/ROADMAP.md — não editar à mão)"
+  echo "# STATUS (gerado por scripts/status.sh a partir de docs/ROADMAP.md e docs/adr/ — não editar à mão)"
   echo
   printf -- '- **Fase atual:** %s\n' "$current_phase"
   printf -- '- **Gate atual:** %s\n' "$current_gate"
@@ -207,6 +253,7 @@ fi
     printf -- '- **Bloqueios:** %s\n' "$(printf '%s\n' "${blocked[@]}" | paste -sd, -)"
   fi
   printf -- '- **Decisões abertas:** %s\n' "$decisions"
+  printf -- '- **Verificação em hardware pendente:** %s\n' "$hardware_pending"
   printf -- '- **Hardware de dev:** %s\n' "$hardware"
 } > "$OUTPUT"
 
