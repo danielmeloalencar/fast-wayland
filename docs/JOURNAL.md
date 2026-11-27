@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-01
+- Entregue: `config.rs` (FW_BACKEND, FW_WATCHDOG_SECONDS, FW_XKB_LAYOUT + defaults/testes), `--help`/`--version` e integração da config nos flags do compositor.
+- Descoberto: ajuda/versão precisam ser processadas **antes** de `Display::new`/backend/watchdog — na primeira versão `--help` virava cliente e o processo só saía pelo watchdog (300 s). Corrigido; gambiaras de teste com timeout não são mais necessárias.
+- Evidência: `fw-compositor --help` lista opções e sai 0; `--version` → 0.1.0; `check.sh` verde.
+- Próximo: M1-02 (hotplug/multi-output).
+
 ### 2026-11-27 · @opencode · M0-10 — Gate G0
 - Congelada a arquitetura: `ARCHITECTURE.md` de candidata para **congelada**, ADR-001/003/004 passaram de rascunho a aceita (ADR-000 já aceita).
 - Riscos reavaliados: R1 (geometria), R2 (alpha/input), R6 (DRM em TTY) e R7 (pin Smithay) mitigados; R3 (blur) e R4 (popups) em aberto para M3; R5 em atenção — pico de RSS 293 MB > teto 250 MB/output.
