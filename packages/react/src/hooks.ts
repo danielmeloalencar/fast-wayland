@@ -109,6 +109,8 @@ export function useOutput(): FwOutput {
 export interface ShellApi {
   client: IpcClient;
   activeWindow?: FwWindow;
+  focusNext(): void;
+  focusPrev(): void;
   launch(app: string, args?: Record<string, unknown>): void;
   captureKeyboard(): void;
   releaseKeyboard(): void;
@@ -129,6 +131,12 @@ export function useShell(): ShellApi {
     () => ({
       client,
       activeWindow: windows.find((window) => window.focused),
+      focusNext: () => {
+        void client.command("cycle_focus", { direction: "next" }).catch(() => {});
+      },
+      focusPrev: () => {
+        void client.command("cycle_focus", { direction: "prev" }).catch(() => {});
+      },
       // Comandos de launch/captura entram em M4-05/M6; best-effort por ora.
       launch: (app: string, args: Record<string, unknown> = {}) => {
         void client.command("launch", { app, ...args }).catch(() => {});

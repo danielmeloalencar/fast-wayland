@@ -71,6 +71,17 @@ pub enum Command {
         id: String,
         edge: String,
     },
+    SetUrgent {
+        id: String,
+        enabled: bool,
+    },
+    SetAlwaysOnTop {
+        id: String,
+        enabled: bool,
+    },
+    CycleFocus {
+        direction: String,
+    },
 }
 
 impl Command {
@@ -90,6 +101,9 @@ impl Command {
             Self::SetShared { .. } => "set_shared",
             Self::StartMove { .. } => "start_move",
             Self::StartResize { .. } => "start_resize",
+            Self::SetUrgent { .. } => "set_urgent",
+            Self::SetAlwaysOnTop { .. } => "set_always_on_top",
+            Self::CycleFocus { .. } => "cycle_focus",
         }
     }
 }
@@ -245,6 +259,25 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
             }
             Ok(Command::StartResize { id: id()?, edge })
         }
+        "set_urgent" | "setUrgent" => Ok(Command::SetUrgent {
+            id: id()?,
+            enabled: boolean(args, "enabled")?,
+        }),
+        "set_always_on_top" | "setAlwaysOnTop" => Ok(Command::SetAlwaysOnTop {
+            id: id()?,
+            enabled: boolean(args, "enabled")?,
+        }),
+        "cycle_focus" | "cycleFocus" | "alt_tab" | "altTab" => {
+            let direction = args
+                .get("direction")
+                .and_then(Value::as_str)
+                .unwrap_or("next")
+                .to_owned();
+            if direction != "next" && direction != "prev" {
+                return Err(CommandError::InvalidRange("direction"));
+            }
+            Ok(Command::CycleFocus { direction })
+        }
         other => Err(CommandError::UnknownCommand(other.to_owned())),
     }
 }
@@ -292,6 +325,12 @@ impl FwState {
                 .map_err(|_| CommandError::InvalidRange("shared"))?;
             return Ok(json!({"shared": key}));
         }
+        if let Command::CycleFocus { direction } = &command {
+            let focused = self
+                .cycle_focus(direction)
+                .ok_or_else(|| CommandError::WindowNotFound("nenhuma janela".to_owned()))?;
+            return Ok(json!({"focused": focused}));
+        }
         let id = match &command {
             Command::Focus { id }
             | Command::Close { id }
@@ -303,8 +342,11 @@ impl FwState {
             | Command::MoveToWorkspace { id, .. }
             | Command::SetGeometry { id, .. }
             | Command::StartMove { id }
-            | Command::StartResize { id, .. } => id.clone(),
+            | Command::StartResize { id, .. }
+            | Command::SetUrgent { id, .. }
+            | Command::SetAlwaysOnTop { id, .. } => id.clone(),
             Command::SetPersisted { key, .. } | Command::SetShared { key, .. } => key.clone(),
+            Command::CycleFocus { .. } => String::new(),
         };
         let window = self
             .window_by_id(&id)
@@ -421,8 +463,22 @@ impl FwState {
                 self.begin_grab(window.clone(), Some(parsed), pointer);
                 Ok(json!({"grab": edge, "id": id}))
             }
+            Command::SetUrgent { enabled, .. } => {
+                if !self.set_urgent(&id, enabled) {
+                    return Err(CommandError::WindowNotFound(id));
+                }
+                Ok(json!({"urgent": enabled}))
+            }
+            Command::SetAlwaysOnTop { enabled, .. } => {
+                if !self.set_always_on_top(&id, enabled) {
+                    return Err(CommandError::WindowNotFound(id));
+                }
+                Ok(json!({"always_on_top": enabled}))
+            }
             // Já tratados no início de `dispatch_command` (não dependem de janela).
-            Command::SetPersisted { .. } | Command::SetShared { .. } => Ok(json!({})),
+            Command::SetPersisted { .. }
+            | Command::SetShared { .. }
+            | Command::CycleFocus { .. } => Ok(json!({})),
         }
     }
 
@@ -612,6 +668,34 @@ mod tests {
             }
             .name(),
             "set_geometry"
+        );
+    }
+
+    #[test]
+    fn parses_focus_policies() {
+        assert_eq!(
+            parse_command("set_urgent", &json!({"id": "w1", "enabled": true})),
+            Ok(Command::SetUrgent {
+                id: "w1".into(),
+                enabled: true
+            })
+        );
+        assert_eq!(
+            parse_command("setAlwaysOnTop", &json!({"id": "w1", "enabled": false})),
+            Ok(Command::SetAlwaysOnTop {
+                id: "w1".into(),
+                enabled: false
+            })
+        );
+        assert_eq!(
+            parse_command("alt_tab", &json!({"direction": "prev"})),
+            Ok(Command::CycleFocus {
+                direction: "prev".into()
+            })
+        );
+        assert_eq!(
+            parse_command("cycle_focus", &json!({"direction": "sideways"})),
+            Err(CommandError::InvalidRange("direction"))
         );
     }
 

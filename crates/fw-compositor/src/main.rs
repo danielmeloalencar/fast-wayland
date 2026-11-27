@@ -571,6 +571,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     ("resize", serde_json::json!({"id": id, "width": 640, "height": 480})),
                     ("move_to_workspace", serde_json::json!({"id": id, "workspace": "1"})),
                     ("set_geometry", serde_json::json!({"id": id, "x": 10, "y": 10, "width": 640, "height": 480, "serial": 5})),
+                    ("set_urgent", serde_json::json!({"id": id, "enabled": true})),
+                    ("set_urgent", serde_json::json!({"id": id, "enabled": false})),
+                    ("set_always_on_top", serde_json::json!({"id": id, "enabled": true})),
+                    ("set_always_on_top", serde_json::json!({"id": id, "enabled": false})),
+                    ("cycle_focus", serde_json::json!({"direction": "next"})),
+                    ("cycle_focus", serde_json::json!({"direction": "prev"})),
                     ("explode", serde_json::json!({})),
                     ("resize", serde_json::json!({"id": id, "width": 0, "height": 0})),
                 ];

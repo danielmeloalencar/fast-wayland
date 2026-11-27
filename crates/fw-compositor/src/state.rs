@@ -147,6 +147,10 @@ pub struct FwState {
     pub grab: Option<ActiveGrab>,
     /// Geometria salva antes de maximize/fullscreen (M5-03).
     pub saved_geometry: HashMap<String, SavedGeometry>,
+    /// Janelas marcadas como urgentes (slice `urgency` do modelo).
+    pub urgent_windows: HashSet<String>,
+    /// Janelas que devem ficar acima das demais (M5-04).
+    pub always_on_top: HashSet<String>,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -318,6 +322,8 @@ impl FwState {
             shared: persisted.shared,
             grab: None,
             saved_geometry: HashMap::new(),
+            urgent_windows: HashSet::new(),
+            always_on_top: HashSet::new(),
         })
     }
 
@@ -504,6 +510,102 @@ impl FwState {
         }
     }
 
+    /// Marca/desmarca urgência e publica no slice `urgency` (M5-04).
+    pub fn set_urgent(&mut self, id: &str, enabled: bool) -> bool {
+        if self.window_by_id(id).is_none() {
+            return false;
+        }
+        if enabled {
+            self.urgent_windows.insert(id.to_owned());
+        } else {
+            self.urgent_windows.remove(id);
+        }
+        self.queue_event(
+            "window:urgent",
+            serde_json::json!({"id": id, "urgent": enabled}),
+        );
+        self.sync_model();
+        true
+    }
+
+    /// Mantém uma janela acima das demais na z-order (M5-04).
+    pub fn set_always_on_top(&mut self, id: &str, enabled: bool) -> bool {
+        if self.window_by_id(id).is_none() {
+            return false;
+        }
+        if enabled {
+            self.always_on_top.insert(id.to_owned());
+        } else {
+            self.always_on_top.remove(id);
+        }
+        let pinned: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|window| {
+                window.toplevel().is_some_and(|toplevel| {
+                    self.always_on_top
+                        .contains(&Self::surface_id(toplevel.wl_surface()))
+                })
+            })
+            .cloned()
+            .collect();
+        for window in pinned {
+            self.space.raise_element(&window, true);
+        }
+        self.invalidate();
+        self.queue_event(
+            "window:always-on-top",
+            serde_json::json!({"id": id, "enabled": enabled}),
+        );
+        true
+    }
+
+    /// Alt-tab: foca a próxima/anterior janela cliente em z-order (M5-04).
+    pub fn cycle_focus(&mut self, direction: &str) -> Option<String> {
+        let shell_surface = self
+            .shell_window
+            .as_ref()
+            .and_then(Window::toplevel)
+            .map(|toplevel| toplevel.wl_surface().clone());
+        let ids: Vec<String> = self
+            .space
+            .elements()
+            .filter_map(|window| {
+                let toplevel = window.toplevel()?;
+                let surface = toplevel.wl_surface();
+                if shell_surface.as_ref() == Some(surface) {
+                    return None;
+                }
+                Some(Self::surface_id(surface))
+            })
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let focused = self
+            .seat
+            .get_keyboard()
+            .and_then(|keyboard| keyboard.current_focus())
+            .map(|surface| format!("{:?}", surface.id()));
+        let current = focused
+            .as_ref()
+            .and_then(|focused| ids.iter().position(|id| id == focused))
+            .unwrap_or(0);
+        let step = if direction == "prev" {
+            ids.len() - 1
+        } else {
+            1
+        };
+        let next = (current + step) % ids.len();
+        let id = ids[next].clone();
+        if let Some(window) = self.window_by_id(&id) {
+            self.focus_window(&window, SERIAL_COUNTER.next_serial());
+            Some(id)
+        } else {
+            None
+        }
+    }
+
     /// Id da primeira janela cliente (usado pelo `--command-test`).
     pub fn first_window_id(&self) -> Option<String> {
         self.first_client()?
@@ -630,7 +732,8 @@ impl FwState {
                     fullscreen,
                 },
             );
-            next.urgency.insert(id, false);
+            next.urgency
+                .insert(id.clone(), self.urgent_windows.contains(&id));
         }
 
         self.pending_patches.extend(self.model.diff(&next));
