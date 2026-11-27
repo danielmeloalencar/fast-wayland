@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · move CSD, ack no arrasto e maximized (feedback visual)
+- `xdg_toplevel.move` (usado por apps CSD como GNOME Calculator ao arrastar o headerbar) agora inicia o mesmo grab do `start_move`; antes era ignorado.
+- O arrasto do shell passou a usar ADR-003: `window:grab` carrega `serial`, o DOM move primeiro e envia `ack(serial)`; o compositor aplica a geometria do cliente no próximo commit. Fim do "conteúdo vai primeiro, moldura acompanha atrasada"; um grab por vez.
+- Maximizado mantém a moldura: a barra passa a ficar dentro do topo (`top=y`, `height=h`) em vez de empurrar o frame para fora do output.
+- Evidência: `--grab-test` → `ack IPC serial=0 autorizado` e `geometria aplicada serial=0 ... (após ack)`; `scripts/check.sh` verde.
+- **Validação visual pendente:** mover a Calculadora pelo headerbar, arrasto sem atraso e moldura presente após maximizar.
+
 ### 2026-11-27 · @opencode · CSD/SSD e alinhamento da moldura (feedback visual)
 - O modelo passou a publicar `decorations` por janela: `server` só quando o cliente negocia `zxdg_toplevel_decoration_v1` e pede `ServerSide` (foot); `client` quando nunca negocia (GNOME Calculator, CSD) ou pede `ClientSide`. A página local agora decora apenas janelas `server`, então o foot recebe a moldura e a Calculadora mantém a própria barra.
 - A barra da moldura foi deslocada para **acima** da geometria do cliente (`top = y - 34`, `height = h + 34`), deixando de cobrir o conteúdo.
