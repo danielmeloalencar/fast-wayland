@@ -185,49 +185,65 @@ export function useClock(intervalMs = 1000): Date {
   return now;
 }
 
-/** Persistência local; M2-06 troca o backend para o compositor. */
-export function usePersistedState<T>(key: string, initial: T): [T, (value: T | ((old: T) => T)) => void] {
-  const storageKey = `fw:${key}`;
-  const [value, setValue] = useState<T>(() => {
-    if (typeof window === "undefined") return initial;
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      return raw === null ? initial : (JSON.parse(raw) as T);
-    } catch {
-      return initial;
-    }
-  });
+function readCache<T>(key: string, initial: T): T {
+  if (typeof window === "undefined") return initial;
+  try {
+    const raw = window.localStorage.getItem(`fw:${key}`);
+    return raw === null ? initial : (JSON.parse(raw) as T);
+  } catch {
+    return initial;
+  }
+}
+
+function writeCache(key: string, value: unknown): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`fw:${key}`, JSON.stringify(value));
+  } catch {
+    // cache local é best-effort; a autoridade é o compositor
+  }
+}
+
+/**
+ * Hook base de estado confirmado pelo compositor (ADR-006): comando otimista +
+ * assinatura do evento que carrega o valor confirmado.
+ */
+export function useRemoteState<T>(
+  eventName: "persisted" | "shared",
+  commandName: "set_persisted" | "set_shared",
+  key: string,
+  initial: T,
+): [T, (value: T | ((old: T) => T)) => void] {
+  const client = useShellClient();
+  const [value, setValue] = useState<T>(() => readCache(key, initial));
+  useEffect(() => {
+    const off = client.onEvent(eventName, (data: unknown) => {
+      if (!data || typeof data !== "object") return;
+      const record = data as Record<string, unknown>;
+      if (key in record) setValue(record[key] as T);
+    });
+    return off;
+  }, [client, eventName, key]);
   const set = useCallback(
     (next: T | ((old: T) => T)) => {
       setValue((old) => {
         const resolved = typeof next === "function" ? (next as (value: T) => T)(old) : next;
-        try {
-          window.localStorage.setItem(storageKey, JSON.stringify(resolved));
-        } catch {
-          // armazenamento cheio/desabilitado não pode quebrar a UI
-        }
+        writeCache(key, resolved);
+        void client.command(commandName, { key, value: resolved }).catch(() => {});
         return resolved;
       });
     },
-    [storageKey],
+    [client, commandName, key],
   );
   return [value, set];
 }
 
-/** Estado compartilhado entre componentes/monitores via `storage` + contexto local. */
+/** `usePersistedState` da spec — sobrevive a reload/crash (M2-06). */
+export function usePersistedState<T>(key: string, initial: T): [T, (value: T | ((old: T) => T)) => void] {
+  return useRemoteState<T>("persisted", "set_persisted", key, initial);
+}
+
+/** `useSharedState` da spec — sincroniza entre outputs via broadcast do compositor. */
 export function useSharedState<T>(key: string, initial: T): [T, (value: T | ((old: T) => T)) => void] {
-  const [value, set] = usePersistedState(key, initial);
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== `fw:${key}` || event.newValue === null) return;
-      try {
-        set(JSON.parse(event.newValue) as T);
-      } catch {
-        // valor corrompido é ignorado
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [key, set]);
-  return [value, set];
+  return useRemoteState<T>("shared", "set_shared", key, initial);
 }

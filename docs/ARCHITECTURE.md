@@ -57,6 +57,7 @@ Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) pr
 - Formato inicial: JSON; tipos definidos em Rust (`serde`) e **gerados para TS** (ts-rs/typeshare). Binário (MessagePack) só se medições pedirem.
 - Store JS (`core`): imutável, assinatura por **slice/selector** (`useWindows(selector)`), compatível com `useSyncExternalStore`. Comandos são otimistas (rollback se o compositor recusar).
 - Camada React (`@fast-wayland/react`, M4-03/M4-04): `Shell`/`Shell.mount`, `Outputs`, `Desktop`, `Layer`, `Overlay`, `Widget`, `WindowLayer` com layouts puros e decoração (`Window.Frame/Surface`, `TitleBar`, `WindowIcon/Title/Button`, `ResizeHandles`, `Backdrop`), além de hooks (`useWindows`, `useWindow`, `useWorkspaces`, `useShell`, `useKeybind`, `useClock`…). O estado wire (`snake_case`) é adaptado para a API camelCase com métodos de comando do `north-star.md`; `useHoleReport` mede o DOM e publica as regiões visíveis ao compositor (ADR-004).
+- Hooks de serviços (M4-05): `usePersistedState`/`useSharedState` enviam comandos e confirmam por eventos do compositor (ADR-006); `useApps`/`useTray`/`useNotifications`/`useSession` assinam eventos de serviço tipados, com os backends reais em M6.
 - Persistência (`usePersistedState`): gravada pelo compositor em `$XDG_STATE_HOME/fast-wayland/<app>/state.json`, atômica, broadcast a todas as páginas.
 - Permissões: comandos sensíveis (`launch`, `power`, `lock`) passam por allowlist configurável no manifesto do desktop (`fw.config.ts`).
 

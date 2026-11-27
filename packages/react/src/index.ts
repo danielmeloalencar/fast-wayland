@@ -60,6 +60,22 @@ export type {
   WindowLayerProps,
 } from "./window.js";
 
+export {
+  useApps,
+  useNotifications,
+  useService,
+  useSession,
+  useTray,
+} from "./services.js";
+export type {
+  AppEntry,
+  Notification,
+  NotificationAction,
+  SessionState,
+  TrayItem,
+} from "./services.js";
+export { useRemoteState } from "./hooks.js";
+
 export type {
   Edge,
   FwOutput,

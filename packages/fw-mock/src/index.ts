@@ -132,6 +132,17 @@ export class MockCompositor {
         });
         break;
       case "command": {
+        // M2-06: o compositor falso também broadcasta mudanças persistidas.
+        if (message.name === "set_persisted" || message.name === "set_shared") {
+          const args = message.args as { key?: unknown; value?: unknown } | null;
+          if (args && typeof args.key === "string") {
+            this.broadcast({
+              type: "event",
+              name: message.name === "set_persisted" ? "persisted" : "shared",
+              data: { [args.key]: args.value },
+            });
+          }
+        }
         const outcome = this.scripted.get(message.name) ?? this.fallback;
         link.deliver({
           type: "command_result",
