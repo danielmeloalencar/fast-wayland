@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-03
+- Entregue: pacote `@fast-wayland/react` com `Shell`/`Shell.mount`, `Outputs`, `Desktop`, `Layer`, `Overlay`, `Widget` e hooks de estado (`useWindows`, `useWorkspaces`, `useActiveWorkspace`, `useOutputs`, `useShell`, `useKeybind`, `useClock`, `usePersistedState`, `useSharedState`). O estado wire do core é adaptado para a API camelCase com métodos de comando da spec.
+- Descoberto: `KeyboardEvent.key` usa `ArrowLeft` enquanto a spec escreve `Left` — aliases no parser. Persistência ainda é `localStorage` provisório (M2-06/M4-05 trocam pelo compositor).
+- Evidência: 4 testes vitest com `fw-mock` (SSR do trecho do north-star, hooks, comandos e parser), typecheck/build OK, `scripts/check.sh` verde.
+- Próximo: M4-04 (`WindowLayer`, `Window.Frame/Surface`, `TitleBar`, `useWindow`) e, em paralelo, M3-02/M2-06.
+
 ### 2026-11-27 · @opencode · M3-04 — R1 fechado
 - Entregue: transação ADR-003 integrada ao IPC. `Ack` agora casa o serial com a transação pendente (`ack_pending_serial`), invalida a cena e só então `apply_pending_geometry()` move a janela no próximo commit (winit, DRM e tick de flush IPC). Após aplicar, `sync_model()` publica a geometria efetiva por patch.
 - Descoberto: WebKit throttleia `requestAnimationFrame` com a janela oculta; fallback de 16 ms garante o ack dentro do orçamento. Sem `sync_model()` pós-apply, o modelo ficava em 200 enquanto o DOM ia a 212 (desalinhamento).
