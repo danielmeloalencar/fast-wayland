@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · CSD/SSD e alinhamento da moldura (feedback visual)
+- O modelo passou a publicar `decorations` por janela: `server` só quando o cliente negocia `zxdg_toplevel_decoration_v1` e pede `ServerSide` (foot); `client` quando nunca negocia (GNOME Calculator, CSD) ou pede `ClientSide`. A página local agora decora apenas janelas `server`, então o foot recebe a moldura e a Calculadora mantém a própria barra.
+- A barra da moldura foi deslocada para **acima** da geometria do cliente (`top = y - 34`, `height = h + 34`), deixando de cobrir o conteúdo.
+- Durante o grab, a página acompanha os eventos `window:grab` e reposiciona a moldura no mesmo frame, eliminando o atraso do patch 16 ms depois.
+- Evidência: `fatia vertical ... false|foot|dom=200px|geo=200` com `foot` e Calculator abertos; `scripts/check.sh` verde.
+- **Validação visual pendente:** conferir moldura acima do foot, Calculadora sem moldura dupla e arrasto sem atraso.
+
 ### 2026-11-27 · @opencode · correção de flicker/z-order (feedback visual)
 - O `fw-shell-host` mantinha o redraw forçado do spike (`queue_draw()` a cada 16 ms), o que causava redesenho contínuo do compositor e oscilação da z-order. Removido: o FPS agora é passivo (0 quando o desktop está parado).
 - `focus_window` agora reergue o `shell_window` ao final, garantindo ADR-001 (shell sempre acima dos clientes) mesmo depois de focar `foot`/Calculator — antes a decoração DOM ficava atrás do cliente.
