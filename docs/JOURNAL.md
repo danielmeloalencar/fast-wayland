@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-02
+- Entregue: supervisor do shell host (`--shell-host=PATH`/`FW_SHELL_HOST`). Timer calloop de 200 ms com `try_wait`, backoff 200/400/800/1000 ms e detecção de hang por 10 s sem heartbeat IPC. Somente o host é relançado; clientes seguem vivos.
+- Descoberto: `pkill -f` com o caminho do binário também casava com o próprio comando shell — usar o PID exato do log.
+- Evidência: `kill -9` no pid 206902 → `shell host encerrou (signal: 9 (SIGKILL)); reiniciando em 400ms` → novo host conectado e pronto em **0,6 s**; modelo final com 2 janelas (`foot` preservado). `scripts/check.sh` verde; ADR-001 atualizada.
+- Limitação: hang real (processo vivo sem IPC) não foi provado em execução, mas usa o mesmo timer/backoff.
+
 ### 2026-11-27 · @opencode · M4-04
 - Entregue: decoração React da spec — `WindowLayer` (layout puro + contexto por janela), `Window.Frame/Surface`, `TitleBar` com arrasto via `setGeometry`, `WindowIcon/Title/Button`, `ResizeHandles`, `Backdrop` e `useHoleReport` (mede o DOM e publica as regiões visíveis ao compositor).
 - Evidência: 5 testes vitest no `@fast-wayland/react` com `fw-mock`, incluindo a decoração completa do north-star renderizada (`data-fw-frame`, `data-fw-hole="primary"`, `data-fw-titlebar`, `data-fw-action="close"`, `data-fw-resize="top-left"`). `scripts/check.sh` verde.
