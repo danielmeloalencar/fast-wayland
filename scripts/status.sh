@@ -161,7 +161,7 @@ done
 decisions="ADR-001 (modelo de processo do WebKit), ADR-003 (sincronização de geometria), ADR-004 (input/holes) — dependem dos spikes M0-04..M0-09"
 if compgen -G "docs/adr/*.md" > /dev/null; then
   drafts="$(for f in docs/adr/*.md; do grep -qi 'rascunho' "$f" && basename "$f" .md; done | grep -oE 'ADR-[0-9]{3}' | sort -u | paste -sd, - || true)"
-  [ -z "$drafts" ] || decisions="$drafts (rascunhos; ver docs/adr/)"
+  [ -z "$drafts" ] || decisions="$decisions; rascunhos em docs/adr/: $drafts"
 fi
 
 hardware="Debian trixie, máquina real — registrar GPU/driver/versões em M0-03"
