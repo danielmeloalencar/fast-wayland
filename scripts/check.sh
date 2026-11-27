@@ -73,6 +73,10 @@ if command -v pnpm &>/dev/null; then
   pnpm -r run build || fail "TypeScript build failed"
   ok "build"
 
+  step "Repo: north-star conformance (M4-10)"
+  scripts/conformance.sh || fail "north-star conformance failed"
+  ok "conformance"
+
   step "JS: test"
   pnpm run test || fail "JS tests failed"
   ok "test"

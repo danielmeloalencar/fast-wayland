@@ -14,9 +14,12 @@ import { useActiveWorkspace, useOutput, useWindow, useWindows } from "./hooks.js
 import type { Edge, FwWindow, Rect } from "./state.js";
 
 export interface WindowLayerProps {
-  layout: Layout;
-  decoration: ComponentType;
+  layout?: Layout;
+  decoration?: ComponentType;
   className?: string;
+  workspace?: string;
+  scale?: number;
+  interactive?: boolean;
 }
 
 /** Reporta ao compositor as regiões visíveis do shell; o resto são buracos. */
@@ -47,7 +50,20 @@ export function useHoleReport(outputId: string, revision: unknown): void {
 }
 
 /** Aplica um layout puro e fornece `useWindow()` para cada decoração. */
-export function WindowLayer({ layout, decoration: Decoration, className }: WindowLayerProps) {
+function DefaultDecoration() {
+  return <Surface />;
+}
+
+export function WindowLayer({ layout, decoration, className }: WindowLayerProps) {
+  const Decoration = decoration ?? DefaultDecoration;
+  const layoutFn = layout ?? ((windows) =>
+    windows.map((window) => ({
+      id: window.id,
+      x: window.geometry?.x ?? 0,
+      y: window.geometry?.y ?? 0,
+      width: window.geometry?.width ?? 0,
+      height: window.geometry?.height ?? 0,
+    })));
   const windows = useWindows();
   const workspace = useActiveWorkspace();
   const output = useOutput();
@@ -61,7 +77,7 @@ export function WindowLayer({ layout, decoration: Decoration, className }: Windo
     : { x: 0, y: 0, width: 1920, height: 1080 };
   const placements = useMemo(
     () =>
-      layout(
+      layoutFn(
         here.map((window) => ({
           id: window.id,
           geometry: window.geometry,

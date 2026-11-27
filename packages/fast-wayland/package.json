@@ -1,0 +1,33 @@
+{
+  "name": "fast-wayland",
+  "version": "0.1.0",
+  "description": "Pacote de re-export do SDK (core + react) usado pelo north-star",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./layouts": { "types": "./dist/layouts.d.ts", "import": "./dist/layouts.js" },
+    "./config": { "types": "./dist/config.d.ts", "import": "./dist/config.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fast-wayland/core": "workspace:*",
+    "@fast-wayland/react": "workspace:*"
+  },
+  "devDependencies": {
+    "@fast-wayland/fw-mock": "workspace:*",
+    "@types/react": "=19.3.3",
+    "@types/react-dom": "=19.3.0",
+    "jsdom": "=26.1.0",
+    "react": "=19.3.1",
+    "react-dom": "=19.3.1",
+    "typescript": "5.7.3",
+    "vitest": "3.2.4"
+  }
+}

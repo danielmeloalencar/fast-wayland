@@ -12,6 +12,8 @@ export {
   Layer,
   Overlay,
   Widget,
+  Icon,
+  cx,
   useClient,
 } from "./components.js";
 export type {
@@ -62,17 +64,22 @@ export type {
 
 export {
   useApps,
+  useMedia,
   useNotifications,
   useService,
   useSession,
   useTray,
+  useWindowGrab,
 } from "./services.js";
 export type {
   AppEntry,
+  MediaState,
   Notification,
   NotificationAction,
+  NotificationCenter,
   SessionState,
   TrayItem,
+  WindowGrab,
 } from "./services.js";
 export { useRemoteState } from "./hooks.js";
 

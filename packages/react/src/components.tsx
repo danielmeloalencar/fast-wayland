@@ -1,5 +1,5 @@
 /** Componentes base do desktop (north-star §2/§7). */
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { OutputContext, Shell, useShellClient } from "./context.js";
 import { useOutputs } from "./hooks.js";
 
@@ -54,6 +54,8 @@ export interface LayerProps {
   exclusiveZone?: number;
   className?: string;
   style?: CSSProperties;
+  "data-fw-capture"?: string;
+  onPointerDown?: (event: ReactPointerEvent<HTMLDivElement>) => void;
   children?: ReactNode;
 }
 
@@ -71,6 +73,7 @@ export function Layer({
   className,
   style,
   children,
+  ...rest
 }: LayerProps) {
   const computed: CSSProperties = {
     position: "fixed",
@@ -88,6 +91,7 @@ export function Layer({
       data-fw-exclusive-zone={exclusiveZone}
       className={className}
       style={computed}
+      {...rest}
     >
       {children}
     </div>
@@ -96,13 +100,23 @@ export function Layer({
 
 export interface OverlayProps {
   className?: string;
+  onDismiss?: () => void;
+  captureKeyboard?: boolean;
   children?: ReactNode;
 }
 
 /** Overlay captura teclado/ponteiro quando aberto (M3-07). */
-export function Overlay({ className, children }: OverlayProps) {
+export function Overlay({ className, onDismiss, captureKeyboard, children }: OverlayProps) {
   return (
-    <Layer position="overlay" className={className} style={{ pointerEvents: "auto" }}>
+    <Layer
+      position="overlay"
+      className={className}
+      data-fw-capture={captureKeyboard ? "keyboard" : undefined}
+      style={{ pointerEvents: "auto" }}
+      onPointerDown={onDismiss ? (event) => {
+        if (event.target === event.currentTarget) onDismiss();
+      } : undefined}
+    >
       {children}
     </Layer>
   );
@@ -112,16 +126,52 @@ export interface WidgetProps {
   id?: string;
   className?: string;
   style?: CSSProperties;
+  position?: { x: number; y: number };
+  onMove?: (position: { x: number; y: number }) => void;
   children?: ReactNode;
 }
 
 /** Widget arrastável/persistente (persistência real em M2-06). */
-export function Widget({ id, className, style, children }: WidgetProps) {
+export function Widget({ id, className, style, position, onMove, children }: WidgetProps) {
   return (
-    <div data-fw-widget={id ?? ""} className={className} style={style}>
+    <div
+      data-fw-widget={id ?? ""}
+      className={className}
+      style={{ position: "absolute", left: position?.x, top: position?.y, ...style }}
+      onPointerDown={(event) => {
+        if (!onMove || !position) return;
+        const pointer = { x: event.clientX, y: event.clientY };
+        const origin = position;
+        const move = (next: PointerEvent) =>
+          onMove({
+            x: origin.x + next.clientX - pointer.x,
+            y: origin.y + next.clientY - pointer.y,
+          });
+        const end = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", end);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", end);
+      }}
+    >
       {children}
     </div>
   );
+}
+
+/** Ícone de tema (M6); por ora um slip com o nome acessível. */
+export function Icon({ name, size = 16 }: { name: string; size?: number }) {
+  return (
+    <span data-fw-icon={name} aria-hidden="true" style={{ fontSize: size }}>
+      •
+    </span>
+  );
+}
+
+/** Junta classes condicionais (utilitário da spec). */
+export function cx(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(" ");
 }
 
 /** Acesso direto ao cliente IPC dentro de componentes de baixo nível. */

@@ -38,8 +38,36 @@ export function useWindows<S = FwWindow[]>(selector?: (windows: FwWindow[]) => S
 }
 
 /** Vem do `WindowContext` criado pelo `WindowLayer` (M4-04). */
-export function useWindow(): FwWindow | undefined {
-  return useContext(WindowContext);
+export function useWindow(): FwWindow {
+  const window = useContext(WindowContext);
+  if (window) return window;
+  const noop = () => {};
+  return {
+    id: "",
+    appId: "",
+    title: "",
+    icon: "",
+    pid: 0,
+    workspaceId: "",
+    outputId: "",
+    geometry: { x: 0, y: 0, width: 0, height: 0 },
+    focused: false,
+    minimized: false,
+    maximized: false,
+    fullscreen: false,
+    floating: false,
+    urgent: false,
+    decorations: "server",
+    focus: noop,
+    close: noop,
+    minimize: noop,
+    toggleMaximize: noop,
+    toggleFullscreen: noop,
+    moveToWorkspace: noop,
+    setGeometry: noop,
+    startMove: noop,
+    startResize: noop,
+  };
 }
 
 export function useWorkspaces(): FwWorkspace[] {
@@ -60,10 +88,22 @@ export function useOutputs(): FwOutput[] {
   return useMemo(() => adaptOutputs(state, client), [state, client]);
 }
 
-export function useOutput(): FwOutput | undefined {
+export function useOutput(): FwOutput {
   const outputs = useOutputs();
   const id = useOutputId();
-  return outputs.find((output) => output.id === id) ?? outputs[0];
+  return (
+    outputs.find((output) => output.id === id) ??
+    outputs[0] ?? {
+      id: "",
+      name: "",
+      width: 0,
+      height: 0,
+      scale: 1,
+      primary: true,
+      workArea: { x: 0, y: 0, width: 0, height: 0 },
+      setScale: () => {},
+    }
+  );
 }
 
 export interface ShellApi {
@@ -75,12 +115,16 @@ export interface ShellApi {
   workspaces: {
     add(): void;
     remove(id: string): void;
+    nth(n: number): FwWorkspace;
+    prev(): FwWorkspace;
+    next(): FwWorkspace;
   };
 }
 
 export function useShell(): ShellApi {
   const client = useShellClient();
   const windows = useWindows();
+  const workspaces = useWorkspaces();
   return useMemo(
     () => ({
       client,
@@ -98,9 +142,18 @@ export function useShell(): ShellApi {
       workspaces: {
         add: () => {},
         remove: (_id: string) => {},
+        nth: (n: number) => workspaces[n - 1] ?? workspaces[0],
+        prev: () => {
+          const index = workspaces.findIndex((workspace) => workspace.active);
+          return (index > 0 ? workspaces[index - 1] : workspaces[index]) ?? workspaces[0];
+        },
+        next: () => {
+          const index = workspaces.findIndex((workspace) => workspace.active);
+          return workspaces[index + 1] ?? workspaces[0];
+        },
       },
     }),
-    [client, windows],
+    [client, windows, workspaces],
   );
 }
 
@@ -149,7 +202,7 @@ export function matchesCombo(event: KeyboardEvent, combo: string): ComboMatch | 
 }
 
 /** Combinação do compositor (keybind) ou do teclado local quando o shell tem foco. */
-export function useKeybind(combo: string, handler: (n?: number) => void): void {
+export function useKeybind(combo: string, handler: (n: number) => void): void {
   const client = useShellClient();
   const latest = useRef(handler);
   useEffect(() => {
@@ -159,13 +212,14 @@ export function useKeybind(combo: string, handler: (n?: number) => void): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const match = matchesCombo(event, combo);
-      if (match) latest.current(match.n);
+      if (match) latest.current(match.n ?? 0);
     };
     window.addEventListener("keydown", onKeyDown);
     const off = client.onEvent("keybind", (data: unknown) => {
       if (combo === "Super+1..9" && data && typeof data === "object" && "n" in data) {
         const value = (data as { n: unknown }).n;
         if (typeof value === "number") latest.current(value);
+        else latest.current(0);
       }
     });
     return () => {

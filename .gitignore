@@ -19,6 +19,7 @@ rustc-ice-*.txt
 # Node / pnpm
 node_modules
 packages/*/dist
+packages/fast-wayland/conformance/
 *.tsbuildinfo
 .pnpm-store
 

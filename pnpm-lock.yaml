@@ -17,6 +17,40 @@ importers:
         specifier: 5.7.3
         version: 5.7.3
 
+  packages/fast-wayland:
+    dependencies:
+      '@fast-wayland/core':
+        specifier: workspace:*
+        version: link:../core
+      '@fast-wayland/react':
+        specifier: workspace:*
+        version: link:../react
+    devDependencies:
+      '@fast-wayland/fw-mock':
+        specifier: workspace:*
+        version: link:../fw-mock
+      '@types/react':
+        specifier: '=19.3.3'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: '=19.3.0'
+        version: 19.3.0(@types/react@19.3.3)
+      jsdom:
+        specifier: '=26.1.0'
+        version: 26.1.0
+      react:
+        specifier: '=19.3.1'
+        version: 19.3.1
+      react-dom:
+        specifier: '=19.3.1'
+        version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vitest:
+        specifier: 3.2.4
+        version: 3.2.4(@types/node@20.19.43)(jsdom@26.1.0)
+
   packages/fw-mock:
     dependencies:
       '@fast-wayland/core':

@@ -1,6 +1,8 @@
 /** Hooks de serviços de desktop (north-star §1/§7), alimentados por eventos IPC. */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShellClient } from "./context.js";
+import { useWindows } from "./hooks.js";
+import type { FwWindow } from "./state.js";
 
 export interface AppEntry {
   id: string;
@@ -43,6 +45,7 @@ export interface SessionState {
   idle: boolean;
   canSuspend: boolean;
   canReboot: boolean;
+  error?: string;
 }
 
 const DEFAULT_SESSION: SessionState = {
@@ -126,11 +129,18 @@ export function useTray(): TrayItem[] {
   );
 }
 
+export interface NotificationCenter extends Array<Notification> {
+  toasts: Notification[];
+  history: Notification[];
+  dismiss(id: string): void;
+  clearAll(): void;
+}
+
 /** Notificações (org.freedesktop.Notifications em M6-03). */
-export function useNotifications(): Notification[] {
+export function useNotifications(): NotificationCenter {
   const client = useShellClient();
   const items = useService<WireItem[]>("notifications", []);
-  return useMemo(
+  const list = useMemo(
     () =>
       items.map((item) => ({
         id: idOf(item),
@@ -144,7 +154,9 @@ export function useNotifications(): Notification[] {
               label: String(action.label ?? ""),
             }))
           : [],
-        urgency: item.urgency === "low" || item.urgency === "critical" ? item.urgency : "normal",
+        urgency: (
+          item.urgency === "low" || item.urgency === "critical" ? item.urgency : "normal"
+        ) as Notification["urgency"],
         timeout: typeof item.timeout === "number" ? item.timeout : 5000,
         invoke: (actionId: string) => {
           void client.command("notification_action", { id: idOf(item), action: actionId }).catch(() => {});
@@ -158,14 +170,115 @@ export function useNotifications(): Notification[] {
       })),
     [items, client],
   );
+  return useMemo(() => {
+    const center = list as NotificationCenter;
+    center.toasts = list.filter((notification) => notification.timeout > 0);
+    center.history = list.filter((notification) => notification.timeout === 0);
+    center.dismiss = (id: string) => {
+      void client.command("notification_dismiss", { id }).catch(() => {});
+    };
+    center.clearAll = () => {
+      void client.command("notification_clear_all", {}).catch(() => {});
+    };
+    return center;
+  }, [list, client]);
+}
+
+/** Arrasto interativo do compositor (M5-02); o JS decide a zona de snap. */
+export interface WindowGrab {
+  active: boolean;
+  pointer: { x: number; y: number };
+  outputId: string;
+  window?: FwWindow;
+  onEnd(callback: () => void): void;
+}
+
+export function useWindowGrab(): WindowGrab {
+  const client = useShellClient();
+  const windows = useWindows();
+  const [grab, setGrab] = useState<{
+    active: boolean;
+    pointer: { x: number; y: number };
+    outputId: string;
+    id?: string;
+  }>({ active: false, pointer: { x: 0, y: 0 }, outputId: "" });
+  const callbacks = useRef<Array<() => void>>([]);
+
+  useEffect(() => {
+    const offStart = client.onEvent("window:grab", (data: unknown) => {
+      const value = data as { id?: unknown; pointer?: { x: number; y: number }; outputId?: unknown };
+      setGrab({
+        active: true,
+        id: typeof value?.id === "string" ? value.id : undefined,
+        pointer: value?.pointer ?? { x: 0, y: 0 },
+        outputId: typeof value?.outputId === "string" ? value.outputId : "",
+      });
+    });
+    const offEnd = client.onEvent("window:grab-end", () => {
+      const pending = callbacks.current.splice(0);
+      for (const callback of pending) callback();
+      setGrab({ active: false, pointer: { x: 0, y: 0 }, outputId: "" });
+    });
+    return () => {
+      offStart();
+      offEnd();
+    };
+  }, [client]);
+
+  return useMemo(
+    () => ({
+      ...grab,
+      window: grab.id ? windows.find((window) => window.id === grab.id) : undefined,
+      onEnd: (callback: () => void) => {
+        callbacks.current.push(callback);
+      },
+    }),
+    [grab, windows],
+  );
+}
+
+export interface MediaState {
+  player?: string;
+  title: string;
+  artist: string;
+  playing: boolean;
+  playPause(): void;
+  next(): void;
+  previous(): void;
+}
+
+/** MPRIS via Rust (M6-05); por ora consome o evento `media`. */
+export function useMedia(): MediaState {
+  const client = useShellClient();
+  const state = useService<Partial<MediaState>>("media", {});
+  const send = useCallback(
+    (name: string) => {
+      void client.command(name, {}).catch(() => {});
+    },
+    [client],
+  );
+  return useMemo(
+    () => ({
+      player: state.player ?? undefined,
+      title: state.title ?? "",
+      artist: state.artist ?? "",
+      playing: state.playing ?? false,
+      playPause: () => send("media_play_pause"),
+      next: () => send("media_next"),
+      previous: () => send("media_previous"),
+    }),
+    [state, send],
+  );
 }
 
 /** Sessão: lock/idle/logout/suspend/reboot (serviços M6-04). */
 export function useSession(): SessionState & {
   lock(): void;
+  unlock(password?: string): void;
   logout(): void;
   suspend(): void;
   reboot(): void;
+  error?: string;
 } {
   const client = useShellClient();
   const state = useService<Partial<SessionState>>("session", {});
@@ -182,9 +295,13 @@ export function useSession(): SessionState & {
       canSuspend: state.canSuspend ?? DEFAULT_SESSION.canSuspend,
       canReboot: state.canReboot ?? DEFAULT_SESSION.canReboot,
       lock: () => send("lock"),
+      unlock: (password?: string) => {
+        void client.command("unlock", { password: password ?? "" }).catch(() => {});
+      },
       logout: () => send("logout"),
       suspend: () => send("suspend"),
       reboot: () => send("reboot"),
+      error: state.error,
     }),
     [state, send],
   );
