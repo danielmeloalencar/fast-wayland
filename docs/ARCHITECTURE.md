@@ -79,7 +79,7 @@ Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) pr
 `fw dev`: compositor via winit numa janela, shell-host carregando `http://localhost:<vite>` (HMR) em vez de `fw://` (somente em dev). `fw run`: sessão real, bundle `fw://`. Sessão registrada em `/usr/share/wayland-sessions/fast-wayland.desktop`; unidade systemd --user. `fw install-session` grava `.desktop` e a unidade (com `ExecStart=<fw> run`) nos diretórios XDG por usuário, ou em um prefixo com `--system`/`--prefix`. Códigos de saída do compositor: 0 encerramento normal/atalho de emergência, 70 watchdog (limite absoluto), 71 watchdog (sem heartbeat), 72 panic (crash handler).
 
 ## 10. Orçamentos (verificados em M9)
-Ocioso: compositor ~0% CPU, sem repaint sem dano. Latência entrada→tela em arrasto ≤ 3 frames. Shell-host ≤ ~250 MB RSS por output — M0-05 mediu 228→242 MB com WebKitGTK 6.0 (margem estreita; revalidar com 2 outputs). Crash do shell-host: recuperação < 2 s.
+Ocioso: compositor ~0% CPU, sem repaint sem dano — implementado em M1-10 com despacho Wayland via fd (`wayland_source.rs`) e redraw sob demanda; `--damage-test` expõe contadores. Latência entrada→tela em arrasto ≤ 3 frames. Shell-host ≤ ~250 MB RSS por output — M0-05 mediu 228→242 MB com WebKitGTK 6.0 (margem estreita; revalidar com 2 outputs). Crash do shell-host: recuperação < 2 s.
 
 ## 11. Riscos principais
 | ID | Risco | Status após M0 | Mitigação / próximo passo |

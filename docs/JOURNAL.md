@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-10
+- Entregue: redraw sob demanda nos backends winit e DRM. `wayland_source.rs` despacha clientes pelo fd do `Display` (via `Generic<OwnedFd>` + `dup`), substituindo o dispatch que acontecia a cada redraw/VBlank; `needs_redraw` é invalidado por input, commits, foco, resize, layer-shell e lock. Idle callbacks recorrentes pedem frame ao winit / desenham outputs DRM somente quando sujos. `--damage-test` expõe contadores e detecção de candidato fullscreen opaco; `damage.rs` contém a lógica pura testada.
+- Descoberto: `insert_idle` do calloop é `FnOnce`, então o callback precisa se reagendar via `WeakLoopHandle`. `Window` do winit não é `Clone`, por isso o backend é compartilhado como `Rc<RefCell<_>>`. O `OutputDamageTracker` do Smithay já recorta regiões opacas/ocultas, então o caminho fullscreen opaco evita compositions desnecessárias; o page-flip bruto do dmabuf do cliente depende da integração multi-GPU (M9-05).
+- Evidência: `RUST_LOG=info ./fw-compositor --watchdog-seconds=6 --damage-test /bin/true` → `damage tracking: 5 frame(s) desenhado(s), 1 ignorado(s) sem dano` em 6 s (antes: redraw contínuo); com `foot` → 19 frames em 3 s e `app_id_changed: "foot"`, sem crash. `cargo test --workspace` e `scripts/check.sh` verdes.
+- Limitação: medição de CPU/GPU em TTY e page-flip direto de dmabuf ficam em `hw-test.sh` / M9-05.
+- Estado: fase M1 concluída; G1 ainda depende de M2+M3.
+
 ### 2026-11-27 · @opencode · M1-09
 - Entregue: watchdog gracioso via `LoopSignal` (códigos 70 limite absoluto / 71 sem heartbeat, lidos pelo `main` após o loop, sem `process::exit` na thread), panic hook + `catch_unwind` com código 72 (`--crash-test`), atalho de emergência preservado com código 0, `.desktop` de sessão e unidade systemd --user com `ExecStart=<fw> run`, e comandos `fw run`, `fw dev` e `fw install-session [--system] [--prefix=PATH] [--uninstall]`.
 - Descoberto: o template da unidade apontava inicialmente para `fw-compositor run` — errado, quem escolhe o backend é `fw run`. Corrigido e coberto por teste (`service_content`).
