@@ -40,6 +40,13 @@ step "Rust: cargo test"
 cargo test --workspace || fail "Rust tests failed"
 ok "tests"
 
+step "Rust: generated TS types are up to date"
+if ! git diff --quiet HEAD -- packages/core/src/generated; then
+  git diff HEAD -- packages/core/src/generated
+  fail "generated TS types are stale; run 'cargo test -p fw-ipc' and commit packages/core/src/generated"
+fi
+ok "generated types"
+
 # ── JavaScript/TypeScript ─────────────────────────────
 
 if command -v pnpm &>/dev/null; then

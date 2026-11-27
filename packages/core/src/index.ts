@@ -12,6 +12,13 @@
 /** SDK version. */
 export const VERSION = "0.1.0" as const;
 
+export type {
+  Message,
+  PatchOp,
+  Region,
+  SlicePatch,
+} from "./ipc-types.js";
+
 /** Placeholder: returns a greeting string. */
 export function hello(): string {
   return `fast-wayland core v${VERSION}`;
