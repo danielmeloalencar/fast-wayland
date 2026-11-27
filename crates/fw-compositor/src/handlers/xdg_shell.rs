@@ -1,20 +1,28 @@
-//! Handler xdg-shell do Spike S1.
+//! Handler xdg-shell do compositor: toplevels, popups, estados e decoração SSD.
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
-//! Movimentação por arrasto do cliente (`move_request`/`resize_request`) fica para M5-02;
-//! neste spike o movimento é programático (`FwState::move_first_window`).
+//! Move/resize interativos por arrasto do cliente ficam para M5-02; aqui o
+//! movimento/redimensionamento é programático (autoridade Rust).
 
 use smithay::{
-    delegate_xdg_shell,
+    delegate_xdg_decoration, delegate_xdg_shell,
     desktop::{
-        find_popup_root_surface, get_popup_toplevel_coords, PopupKind, PopupManager, Space, Window,
+        find_popup_root_surface, get_popup_toplevel_coords, PopupKeyboardGrab, PopupKind,
+        PopupManager, PopupPointerGrab, Space, Window,
     },
-    reexports::wayland_server::protocol::{wl_seat, wl_surface::WlSurface},
-    utils::Serial,
+    input::pointer::Focus,
+    reexports::{
+        wayland_protocols::xdg::{
+            decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
+            shell::server::xdg_toplevel::{ResizeEdge, State as ToplevelState},
+        },
+        wayland_server::protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
+    },
+    utils::{Logical, Serial},
     wayland::{
         compositor::with_states,
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            XdgToplevelSurfaceData,
+            decoration::XdgDecorationHandler, Configure, PopupSurface, PositionerState,
+            ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
         },
     },
 };
@@ -27,14 +35,7 @@ impl XdgShellHandler for FwState {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        let app_id = with_states(surface.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
-        })
-        .unwrap_or_default();
-        // Clientes em cascata para o teste de oclusão com 3 janelas sobrepostas.
+        let app_id = Self::app_id(&surface);
         let privileged = app_id == SHELL_APP_ID;
         let location = if privileged {
             (0, 0)
@@ -43,14 +44,16 @@ impl XdgShellHandler for FwState {
             self.client_count += 1;
             (200 + index * 40, 200 + index * 30)
         };
-        let window = Window::new_wayland_window(surface);
+        let window = Window::new_wayland_window(surface.clone());
         self.space.map_element(window.clone(), location, false);
         if privileged {
             self.shell_window = Some(window);
             tracing::info!("xdg_toplevel privilegiado (shell host): {app_id}");
         } else {
-            tracing::info!("novo xdg_toplevel mapeado: {app_id} em {location:?}");
+            tracing::info!("novo xdg_toplevel mapeado: {app_id:?} em {location:?}");
         }
+        // Pelo protocolo o configure inicial deve chegar ANTES do primeiro commit.
+        surface.send_configure();
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
@@ -71,11 +74,12 @@ impl XdgShellHandler for FwState {
             state.positioner = positioner;
         });
         self.unconstrain_popup(&surface);
+        // `send_repositioned` já envia o configure — não chamar `send_configure` aqui.
         surface.send_repositioned(token);
     }
 
     fn move_request(&mut self, _surface: ToplevelSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
-        tracing::debug!("move_request ignorado no Spike S1 (movimento é via código)");
+        tracing::debug!("move_request ignorado (movimento programático; arrasto: M5-02)");
     }
 
     fn resize_request(
@@ -83,29 +87,65 @@ impl XdgShellHandler for FwState {
         _surface: ToplevelSurface,
         _seat: wl_seat::WlSeat,
         _serial: Serial,
-        _edges: smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
+        _edges: ResizeEdge,
     ) {
-        tracing::debug!("resize_request ignorado no Spike S1");
+        tracing::debug!("resize_request ignorado (arrasto: M5-02)");
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.apply_maximized(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.apply_maximized(&surface, false);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+        self.apply_fullscreen(&surface, true, output.is_some());
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.apply_fullscreen(&surface, false, false);
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_toplevel(&surface) {
+            if let Some(location) = self.space.element_location(&window) {
+                self.space.unmap_elem(&window);
+                self.minimized_windows.push((window, location));
+                tracing::info!("xdg minimize: janela escondida do Space");
+            }
+        }
+    }
+
+    fn show_window_menu(
+        &mut self,
+        _surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        _serial: Serial,
+        location: smithay::utils::Point<i32, Logical>,
+    ) {
+        tracing::debug!("show_window_menu em {location:?} (M5-04)");
+    }
+
+    fn ack_configure(&mut self, surface: WlSurface, configure: Configure) {
+        if let Configure::Toplevel(configure) = configure {
+            if let Some((expected, serial)) = self.pending_xdg_resize.as_ref() {
+                if *expected == surface && configure.serial == *serial {
+                    self.pending_xdg_resize = None;
+                    self.resize_acked_surface = Some(surface);
+                    self.xdg_resize_acks += 1;
+                    tracing::info!("xdg configure {:?} acked pelo cliente", configure.serial);
+                }
+            }
+        }
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
-        let app_id = with_states(surface.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
-        })
-        .unwrap_or_default();
+        let app_id = Self::app_id(&surface);
+        tracing::info!("xdg app_id_changed: {app_id:?}");
         if app_id == SHELL_APP_ID {
-            let found = self
-                .space
-                .elements()
-                .find(|window| {
-                    window
-                        .toplevel()
-                        .is_some_and(|toplevel| toplevel.wl_surface() == surface.wl_surface())
-                })
-                .cloned();
+            let found = self.window_for_toplevel(&surface);
             if let Some(window) = found {
                 self.space.map_element(window.clone(), (0, 0), false);
                 self.space.raise_element(&window, false);
@@ -115,35 +155,76 @@ impl XdgShellHandler for FwState {
         }
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        let title = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| data.lock().ok().and_then(|guard| guard.title.clone()))
+        })
+        .unwrap_or_default();
+        tracing::debug!("xdg title_changed: {title:?}");
+    }
+
+    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(surface.clone())) else {
+            return;
+        };
+        match self
+            .popups
+            .grab_popup::<FwState>(root, PopupKind::Xdg(surface), &self.seat, serial)
+        {
+            Ok(grab) => {
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                }
+                if let Some(pointer) = self.seat.get_pointer() {
+                    pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+                }
+                tracing::info!("popup grab instalado (serial {serial:?})");
+            }
+            Err(err) => tracing::warn!("popup grab recusado: {err}"),
+        }
+    }
+
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        self.popups.cleanup();
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_toplevel(&surface) {
+            self.space.unmap_elem(&window);
+        }
+        tracing::info!("xdg toplevel destruído");
+    }
 }
 
 delegate_xdg_shell!(FwState);
 
-/// Chamado em `WlSurface::commit`: envia o configure inicial e trata popups.
-pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: &WlSurface) {
-    if let Some(window) = space
-        .elements()
-        .find(|window| {
-            window
-                .toplevel()
-                .is_some_and(|toplevel| toplevel.wl_surface() == surface)
-        })
-        .cloned()
-    {
-        let initial_configure_sent = with_states(surface, |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .is_some_and(|data| data.lock().is_ok_and(|guard| guard.initial_configure_sent))
-        });
-        if !initial_configure_sent {
-            if let Some(toplevel) = window.toplevel() {
-                toplevel.send_configure();
-            }
-        }
+impl XdgDecorationHandler for FwState {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        // O SDK desenha a moldura no DOM: oferece SSD por padrão.
+        toplevel.with_pending_state(|state| state.decoration_mode = Some(Mode::ServerSide));
+        toplevel.send_configure();
+        tracing::info!("xdg-decoration: ServerSide oferecido");
     }
 
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: Mode) {
+        tracing::info!("xdg-decoration: cliente pediu {mode:?}");
+        toplevel.with_pending_state(|state| state.decoration_mode = Some(mode));
+        toplevel.send_pending_configure();
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| state.decoration_mode = None);
+        toplevel.send_pending_configure();
+    }
+}
+
+delegate_xdg_decoration!(FwState);
+
+/// Chamado em `WlSurface::commit`: trata o configure de popups pendentes.
+pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: &WlSurface) {
     popups.commit(surface);
     if let Some(PopupKind::Xdg(popup)) = popups.find_popup(surface) {
         if !popup.is_initial_configure_sent() {
@@ -152,9 +233,90 @@ pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: 
             }
         }
     }
+    let _ = space; // mantido para compatibilidade com o chamador existente
 }
 
 impl FwState {
+    fn app_id(surface: &ToplevelSurface) -> String {
+        with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
+        })
+        .unwrap_or_default()
+    }
+
+    fn window_for_toplevel(&self, surface: &ToplevelSurface) -> Option<Window> {
+        self.space
+            .elements()
+            .find(|window| {
+                window
+                    .toplevel()
+                    .is_some_and(|toplevel| toplevel.wl_surface() == surface.wl_surface())
+            })
+            .cloned()
+    }
+
+    pub(crate) fn apply_maximized(&mut self, surface: &ToplevelSurface, enabled: bool) {
+        let size = self
+            .space
+            .outputs()
+            .next()
+            .and_then(|output| self.space.output_geometry(output))
+            .map(|geometry| geometry.size);
+        surface.with_pending_state(|state| {
+            if enabled {
+                state.states.set(ToplevelState::Maximized);
+                state.states.unset(ToplevelState::Fullscreen);
+                state.size = size;
+                state.bounds = size;
+            } else {
+                state.states.unset(ToplevelState::Maximized);
+                state.size = None;
+                state.bounds = None;
+            }
+        });
+        surface.send_configure();
+        if enabled {
+            if let Some(window) = self.window_for_toplevel(surface) {
+                self.space.map_element(window, (0, 0), false);
+            }
+        }
+        tracing::info!("xdg maximize={enabled}");
+    }
+
+    pub(crate) fn apply_fullscreen(
+        &mut self,
+        surface: &ToplevelSurface,
+        enabled: bool,
+        has_output: bool,
+    ) {
+        let size = self
+            .space
+            .outputs()
+            .next()
+            .and_then(|output| self.space.output_geometry(output))
+            .map(|geometry| geometry.size);
+        surface.with_pending_state(|state| {
+            if enabled {
+                state.states.set(ToplevelState::Fullscreen);
+                state.states.unset(ToplevelState::Maximized);
+                state.size = size;
+                if has_output {
+                    // O output pedido é o primeiro por enquanto (multi-output em M1-02).
+                    state.fullscreen_output = None;
+                }
+            } else {
+                state.states.unset(ToplevelState::Fullscreen);
+                state.size = None;
+                state.fullscreen_output = None;
+            }
+        });
+        surface.send_configure();
+        tracing::info!("xdg fullscreen={enabled}");
+    }
+
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
             return;
@@ -182,5 +344,8 @@ impl FwState {
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });
+        if let Err(err) = popup.send_pending_configure() {
+            tracing::warn!("falha no configure do popup: {err}");
+        }
     }
 }

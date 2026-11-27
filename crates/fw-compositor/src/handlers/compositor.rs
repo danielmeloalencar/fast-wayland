@@ -50,6 +50,19 @@ impl CompositorHandler for FwState {
             }
         }
         xdg_shell::handle_commit(&mut self.popups, &self.space, surface);
+
+        // O configure xdg foi acked; a geometria efetiva muda no commit do buffer.
+        if self.resize_acked_surface.as_ref() == Some(surface) {
+            self.resize_acked_surface = None;
+            if let Some(window) = self.space.elements().find(|window| {
+                window
+                    .toplevel()
+                    .is_some_and(|toplevel| toplevel.wl_surface() == surface)
+            }) {
+                let size = window.geometry().size;
+                tracing::info!("xdg resize aplicado no commit: {}x{}", size.w, size.h);
+            }
+        }
     }
 }
 

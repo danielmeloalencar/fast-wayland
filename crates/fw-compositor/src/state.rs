@@ -14,13 +14,13 @@ use smithay::{
             DisplayHandle,
         },
     },
-    utils::{Logical, Point, SERIAL_COUNTER},
+    utils::{Logical, Point, Serial, SERIAL_COUNTER},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
         cursor_shape::CursorShapeManagerState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState,
+        shell::xdg::{decoration::XdgDecorationState, XdgShellState},
         shm::ShmState,
         socket::ListeningSocketSource,
     },
@@ -42,6 +42,7 @@ pub struct FwState {
     pub loop_signal: LoopSignal,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
+    pub decoration_state: XdgDecorationState,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Self>,
@@ -54,6 +55,13 @@ pub struct FwState {
     pub client_count: usize,
     /// Geometria pendente da transação (ADR-003): aplicada só após ack + commit.
     pub pending_geometry: Option<(Window, Point<i32, Logical>, u32)>,
+    /// Configure xdg pendente de ack do cliente (resize programático).
+    pub pending_xdg_resize: Option<(WlSurface, Serial)>,
+    /// Superfície cujo ack acabou de chegar; usada para medir a nova geometria no commit.
+    pub resize_acked_surface: Option<WlSurface>,
+    pub xdg_resize_acks: u32,
+    /// Janelas minimizadas com sua última posição (restauração em M5-03).
+    pub minimized_windows: Vec<(Window, Point<i32, Logical>)>,
     pub tx_serial: u32,
     pub tx_requested_at: Option<Instant>,
     pub tx_acked: bool,
@@ -83,6 +91,8 @@ impl FwState {
 
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
+        let decoration_state = XdgDecorationState::new::<Self>(dh);
+        tracing::info!("protocolo xdg-decoration (SSD) registrado no display");
         let shm_state = ShmState::new::<Self>(dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let mut seat_state = SeatState::new();
@@ -124,6 +134,7 @@ impl FwState {
             loop_signal,
             compositor_state,
             xdg_shell_state,
+            decoration_state,
             shm_state,
             output_manager_state,
             seat_state,
@@ -133,6 +144,10 @@ impl FwState {
             shell_window: None,
             client_count: 0,
             pending_geometry: None,
+            pending_xdg_resize: None,
+            resize_acked_surface: None,
+            xdg_resize_acks: 0,
+            minimized_windows: Vec::new(),
             tx_serial: 0,
             tx_requested_at: None,
             tx_acked: false,
@@ -250,6 +265,91 @@ impl FwState {
         self.space
             .map_element(window, (location.x + dx, location.y + dy), true);
         tracing::info!("move_first_window: delta=({dx},{dy})");
+    }
+
+    /// Resize xdg: envia configure com novo tamanho e espera o ack do cliente.
+    pub fn request_resize_first_window(&mut self, width: i32, height: i32) -> Option<Serial> {
+        let window = self.first_client()?;
+        let toplevel = window.toplevel()?.clone();
+        let size = (width, height).into();
+        toplevel.with_pending_state(|state| {
+            state.size = Some(size);
+            state.bounds = Some(size);
+        });
+        let serial = toplevel.send_configure();
+        self.pending_xdg_resize = Some((toplevel.wl_surface().clone(), serial));
+        tracing::info!(
+            "xdg resize: {}x{} solicitado (serial {serial:?})",
+            width,
+            height
+        );
+        Some(serial)
+    }
+
+    /// Maximize/fullscreen programáticos (mesmos helpers dos requests do cliente).
+    pub fn maximize_first_window(&mut self) {
+        if let Some(toplevel) = self
+            .first_client()
+            .and_then(|window| window.toplevel().cloned())
+        {
+            self.apply_maximized(&toplevel, true);
+        }
+    }
+
+    pub fn unmaximize_first_window(&mut self) {
+        if let Some(toplevel) = self
+            .first_client()
+            .and_then(|window| window.toplevel().cloned())
+        {
+            self.apply_maximized(&toplevel, false);
+        }
+    }
+
+    pub fn fullscreen_first_window(&mut self) {
+        if let Some(toplevel) = self
+            .first_client()
+            .and_then(|window| window.toplevel().cloned())
+        {
+            self.apply_fullscreen(&toplevel, true, false);
+        }
+    }
+
+    pub fn unfullscreen_first_window(&mut self) {
+        if let Some(toplevel) = self
+            .first_client()
+            .and_then(|window| window.toplevel().cloned())
+        {
+            self.apply_fullscreen(&toplevel, false, false);
+        }
+    }
+
+    /// Minimiza escondendo a janela do Space (a política de restauração é M5-03).
+    pub fn minimize_first_window(&mut self) {
+        let Some(window) = self.first_client() else {
+            return;
+        };
+        let Some(location) = self.space.element_location(&window) else {
+            return;
+        };
+        self.space.unmap_elem(&window);
+        self.minimized_windows.push((window, location));
+        tracing::info!("xdg minimize: janela escondida do Space");
+    }
+
+    pub fn restore_minimized_windows(&mut self) {
+        let count = self.minimized_windows.len();
+        for (window, location) in self.minimized_windows.drain(..) {
+            self.space.map_element(window, location, false);
+        }
+        tracing::info!("xdg restore: {count} janela(s) restaurada(s)");
+    }
+
+    /// Resumo do teste de resize xdg (acks recebidos).
+    pub fn log_xdg_summary(&self) {
+        tracing::info!(
+            "xdg resize: {} ack(s) do cliente recebido(s)",
+            self.xdg_resize_acks
+        );
     }
 
     /// `setGeometry(id, rect, serial)` do lado JS: guarda a geometria como pendente.
