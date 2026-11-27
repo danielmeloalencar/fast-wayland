@@ -6,7 +6,9 @@ Hooks e componentes React do desktop-exemplo (`docs/spec/north-star.md`). O esta
 import { Shell, Outputs, Desktop, WindowLayer, useWindows } from "@fast-wayland/react";
 import { floating } from "@fast-wayland/core";
 
-Shell.mount(client, (
+// o cliente é injetado em window.__fwClient pelo shell host;
+// em testes/Storybook: Shell.mount(element, client)
+Shell.mount((
   <Outputs>
     <Desktop>
       <WindowLayer layout={floating()} decoration={AppWindow} />
