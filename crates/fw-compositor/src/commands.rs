@@ -749,6 +749,42 @@ mod tests {
         );
     }
 
+    // Fuzz: conversões de u64 para índices/i64 são intencionais e limitadas.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    #[test]
+    fn fuzz_command_parser_never_panics() {
+        let alphabet = b"abcdefghijklmnopqrstuvwxyz_0123456789";
+        let mut state = 0x4655_5a5a_u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state >> 33
+        };
+        for _ in 0..20_000 {
+            let length = (next() % 24) as usize;
+            let name: String = (0..length)
+                .map(|_| alphabet[(next() % alphabet.len() as u64) as usize] as char)
+                .collect();
+            let args = json!({
+                "id": name.clone(),
+                "name": name.clone(),
+                "key": name.clone(),
+                "edge": name.clone(),
+                "direction": name.clone(),
+                "enabled": next() % 2 == 0,
+                "value": next() % 1000,
+                "x": next() as i64 - 1000,
+                "dx": next() as i64 - 1000,
+                "width": next() % 100_000,
+                "serial": next() % 1_000_000,
+                "query": name,
+            });
+            let _ = parse_command(&format!("{name}_x"), &args);
+            let _ = parse_command(&name, &args);
+        }
+    }
+
     #[test]
     fn parses_permissions() {
         assert_eq!(
