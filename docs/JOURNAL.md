@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-01
+- Entregue: crate `fw-ipc` com protocolo v1 — mensagens `hello`/`hello_ok`, `snapshot`, `patch` (por slice), `command`/`command_result`, `event`, `holes`, `ack`; negociação `min(cliente, 1)`, codec incremental com framing de 4 bytes + JSON e limite de 1 MiB, helpers `write_frame`/`read_frame` para streams síncronos.
+- Evidência: `cargo test -p fw-ipc` → 8 testes unitários + 1 teste de integração sobre `UnixStream::pair` (handshake, snapshot, patch, comando/resultado, evento, holes e ack). Campos futuros ignorados, tipo desconhecido e frame gigante recusados; stream truncado → `UnexpectedEof`. `scripts/check.sh` verde.
+- Descoberto: `scripts/status.sh` tratava `M1-11` (cancelado pelo usuário) como pendente e só procurava a próxima tarefa dentro da fase atual; corrigido para marcar cancelados como concluídos e procurar em todas as fases. STATUS agora mostra fase M2 e próxima M2-02.
+- Próximo: M2-02 (geração de tipos TS a partir de Rust integrada ao `check.sh`).
+
 ### 2026-11-27 · @opencode · M1-10
 - Entregue: redraw sob demanda nos backends winit e DRM. `wayland_source.rs` despacha clientes pelo fd do `Display` (via `Generic<OwnedFd>` + `dup`), substituindo o dispatch que acontecia a cada redraw/VBlank; `needs_redraw` é invalidado por input, commits, foco, resize, layer-shell e lock. Idle callbacks recorrentes pedem frame ao winit / desenham outputs DRM somente quando sujos. `--damage-test` expõe contadores e detecção de candidato fullscreen opaco; `damage.rs` contém a lógica pura testada.
 - Descoberto: `insert_idle` do calloop é `FnOnce`, então o callback precisa se reagendar via `WeakLoopHandle`. `Window` do winit não é `Clone`, por isso o backend é compartilhado como `Rc<RefCell<_>>`. O `OutputDamageTracker` do Smithay já recorta regiões opacas/ocultas, então o caminho fullscreen opaco evita compositions desnecessárias; o page-flip bruto do dmabuf do cliente depende da integração multi-GPU (M9-05).

@@ -33,7 +33,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [item-cancelado-pelo-usuario (ir para proximo)] M1-11 · Soak: 8h com apps variados, sem vazamento de memória/fd · M1-09 · relatório no JOURNAL
 
 ## M2 — IPC, estado e geração de tipos
-- [~ @opencode 2026-11-27] M2-01 · `fw-ipc`: protocolo v1 (snapshot/patch/command/event/holes/ack), versão e negociação · G0 · testes de roundtrip e compat
+- [x] M2-01 · `fw-ipc`: protocolo v1 (snapshot/patch/command/event/holes/ack), versão e negociação · G0 · 8 testes unitários + roundtrip real sobre socket Unix; versão/campos desconhecidos e limite de frame cobertos
 - [ ] M2-02 · Geração de tipos TS a partir de Rust (ts-rs/typeshare) integrada ao `check.sh` · M2-01 · diff de tipos falha CI
 - [ ] M2-03 · Modelo de estado no compositor: windows, workspaces, outputs, urgência; patches por slice · M2-01,M1-04 · testes unitários de diff
 - [ ] M2-04 · Comandos: focus/close/minimize/maximize/fullscreen/move/resize/moveToWorkspace/setGeometry · M2-03 · cada comando com teste e validação de entrada

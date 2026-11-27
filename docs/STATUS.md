@@ -1,8 +1,8 @@
 # STATUS (gerado por scripts/status.sh a partir de docs/ROADMAP.md — não editar à mão)
 
-- **Fase atual:** M1 — Compositor core
+- **Fase atual:** M2 — IPC, estado e geração de tipos
 - **Gate atual:** G1 (compositor usável no dia a dia com shell placeholder) — não atingido
-- **Próxima tarefa sugerida:** nenhuma na fase atual (fase bloqueada; ver ROADMAP)
+- **Próxima tarefa sugerida:** M2-02
 - **Em andamento:** nada
 - **Bloqueios:** nenhum
 - **Decisões abertas:** ADR-001 (modelo de processo do WebKit), ADR-003 (sincronização de geometria), ADR-004 (input/holes) — dependem dos spikes M0-04..M0-09
