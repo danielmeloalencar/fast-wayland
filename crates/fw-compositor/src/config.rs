@@ -14,6 +14,8 @@ pub struct Config {
     pub backend: Backend,
     pub watchdog_seconds: u64,
     pub xkb_layout: String,
+    /// Configuração bruta de escala (`1.5` ou `DP-1=1.25,...`), interpretada por `outputs`.
+    pub output_scale: String,
 }
 
 impl Default for Config {
@@ -22,6 +24,7 @@ impl Default for Config {
             backend: Backend::Winit,
             watchdog_seconds: 300,
             xkb_layout: String::new(),
+            output_scale: "1".to_owned(),
         }
     }
 }
@@ -48,6 +51,9 @@ pub fn from_env() -> Config {
     if let Ok(value) = std::env::var("FW_XKB_LAYOUT") {
         config.xkb_layout = value;
     }
+    if let Ok(value) = std::env::var("FW_OUTPUT_SCALE") {
+        config.output_scale = value;
+    }
     config
 }
 
@@ -70,5 +76,6 @@ mod tests {
         assert_eq!(config.backend, Backend::Winit);
         assert_eq!(config.watchdog_seconds, 300);
         assert!(config.xkb_layout.is_empty());
+        assert_eq!(config.output_scale, "1");
     }
 }
