@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-02
+- Entregue: geração dos tipos do protocolo IPC para TypeScript com `ts-rs 12.0.1` (versão exata, rust-version 1.78). `Message`, `SlicePatch`, `PatchOp` e `Region` derivam `TS` e são exportados por um teste para `packages/core/src/generated/*.ts`; `ipc-types.ts` reexporta e `index.ts` expõe publicamente.
+- Descoberto: `serde-json-impl` do ts-rs gera imports de `JsonValue` fora do pacote; resolver com `#[ts(type = "unknown")]` nos campos JSON. No modo Node16 do TypeScript os imports relativos precisam de extensão: `with_import_extension("js")`. `u64` vira `number` via `with_large_int("number")`.
+- Evidência: `check.sh` agora roda `git diff --quiet HEAD -- packages/core/src/generated` após `cargo test`; alterar o `export_to` de `Region` e rodar o check resultou em exit 1 com `✗ generated TS types are stale`; revertido/regenerado, check verde. `cargo test -p fw-ipc`: 9 unitários + 1 integração. `scripts/check.sh` verde.
+- Próximo: M2-03 (modelo de estado no compositor: windows, workspaces, outputs, urgência; patches por slice).
+
 ### 2026-11-27 · @opencode · M2-01
 - Entregue: crate `fw-ipc` com protocolo v1 — mensagens `hello`/`hello_ok`, `snapshot`, `patch` (por slice), `command`/`command_result`, `event`, `holes`, `ack`; negociação `min(cliente, 1)`, codec incremental com framing de 4 bytes + JSON e limite de 1 MiB, helpers `write_frame`/`read_frame` para streams síncronos.
 - Evidência: `cargo test -p fw-ipc` → 8 testes unitários + 1 teste de integração sobre `UnixStream::pair` (handshake, snapshot, patch, comando/resultado, evento, holes e ack). Campos futuros ignorados, tipo desconhecido e frame gigante recusados; stream truncado → `UnexpectedEof`. `scripts/check.sh` verde.

@@ -2,7 +2,7 @@
 
 - **Fase atual:** M2 — IPC, estado e geração de tipos
 - **Gate atual:** G1 (compositor usável no dia a dia com shell placeholder) — não atingido
-- **Próxima tarefa sugerida:** M2-02
+- **Próxima tarefa sugerida:** M2-03
 - **Em andamento:** nada
 - **Bloqueios:** nenhum
 - **Decisões abertas:** ADR-001 (modelo de processo do WebKit), ADR-003 (sincronização de geometria), ADR-004 (input/holes) — dependem dos spikes M0-04..M0-09
