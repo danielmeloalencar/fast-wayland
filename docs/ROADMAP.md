@@ -20,7 +20,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M0-10 · Congelar arquitetura: ADR-001..004 finais, ARCHITECTURE.md atualizado, risco R1–R7 reavaliados · M0-09,M0-08 · **Gate G0 atingido em 2026-11-27**
 
 ## M1 — Compositor core (Rust)
-- [ ] M1-01 · Estrutura `fw-compositor` (loop calloop, estado, tracing, config) · G0 · compila, `--help`, logs
+- [~ @opencode 2026-11-27] M1-01 · Estrutura `fw-compositor` (loop calloop, estado, tracing, config) · G0 · compila, `--help`, logs
 - [ ] M1-02 · Backends udev/DRM e winit selecionáveis, multi-output, hotplug, escala fracionária · M1-01 · hotplug de monitor sem crash (teste hw)
 - [ ] M1-03 · Seat: libinput, keymap, repeat, cursor temas, cursor-shape · M1-01 · digitar/mover em clientes; teclado ABNT2/US
 - [ ] M1-04 · xdg-shell completo (toplevel, popup, estados max/min/fullscreen, configure/ack) + xdg-decoration (SSD) · M1-01 · weston-terminal, foot, Firefox, GTK4/Qt abrem e redimensionam
