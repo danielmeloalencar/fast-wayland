@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ffi::OsString,
-    sync::Arc,
+    sync::{mpsc::Sender, Arc},
     time::Instant,
 };
 
@@ -165,6 +165,8 @@ pub struct FwState {
     pub focus_before_capture: Option<Window>,
     /// Índice de aplicativos `.desktop` (M6-01).
     pub app_index: Vec<crate::apps::AppEntry>,
+    /// Canal de saída IPC: eventos de input são enviados na hora (sem timer).
+    pub ipc_out: Option<Sender<Vec<u8>>>,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -342,6 +344,7 @@ impl FwState {
             keyboard_capture: false,
             focus_before_capture: None,
             app_index: crate::apps::load_index(),
+            ipc_out: None,
         })
     }
 
@@ -1158,10 +1161,10 @@ impl FwState {
             .is_some_and(|(_, _, pending)| *pending == serial);
         if matches {
             self.tx_acked = true;
-            // O ack pode chegar depois do commit seguinte ao move da moldura;
-            // garante um novo commit para aplicar a geometria pendente.
-            self.invalidate();
-            tracing::info!("ack IPC serial={serial} autorizado");
+            // Aplica no mesmo instante em que o DOM confirmou o movimento;
+            // esperar o timer de 16 ms deixava o cliente um frame atrasado.
+            self.apply_pending_geometry();
+            tracing::info!("ack IPC serial={serial} autorizado e aplicado");
         } else {
             tracing::warn!("ack IPC serial={serial} não corresponde à transação pendente");
         }
@@ -1362,15 +1365,28 @@ impl FwState {
         self.sync_model();
     }
 
-    /// Enfileira um evento IPC para todos os shells (fila limitada por estabilidade).
+    /// Publica um evento IPC. Eventos de input vão direto para a thread IPC:
+    /// esperar o timer de 16 ms adicionava um frame visível de atraso no arrasto.
     pub fn queue_event(&mut self, name: &str, data: serde_json::Value) {
+        let message = fw_ipc::Message::Event {
+            name: name.to_owned(),
+            data,
+        };
+        if let Some(out) = &self.ipc_out {
+            match crate::ipc::frame(&message) {
+                Ok(frame) => {
+                    if out.send(frame).is_err() {
+                        tracing::warn!("IPC: thread de saída encerrada ao publicar {name}");
+                    }
+                }
+                Err(err) => tracing::warn!("IPC: falha ao codificar evento {name}: {err}"),
+            }
+            return;
+        }
         if self.pending_events.len() >= 64 {
             self.pending_events.remove(0);
         }
-        self.pending_events.push(fw_ipc::Message::Event {
-            name: name.to_owned(),
-            data,
-        });
+        self.pending_events.push(message);
     }
 
     /// `usePersistedState`: grava no disco e avisa todos os outputs.

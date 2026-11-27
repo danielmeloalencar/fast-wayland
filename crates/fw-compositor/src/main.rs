@@ -220,10 +220,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop: EventLoop<CalloopData> = EventLoop::try_new()?;
     let display: Display<FwState> = Display::new()?;
     let display_handle = display.handle();
-    let state = FwState::new(&mut event_loop, &display_handle)?;
+    let mut state = FwState::new(&mut event_loop, &display_handle)?;
 
     let (ipc_sender, ipc_channel) = channel::channel::<ipc::IpcIn>();
     let (ipc_socket, ipc_out) = ipc::spawn(ipc_sender)?;
+    state.ipc_out = Some(ipc_out.clone());
     tracing::info!("IPC: socket do shell em {}", ipc_socket.display());
     std::env::set_var("FW_IPC_SOCKET", &ipc_socket);
 
