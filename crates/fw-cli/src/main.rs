@@ -77,8 +77,33 @@ fn launch(backend: &str, args: &[OsString], dev: bool) -> ExitCode {
         command.env("FW_BACKEND", "winit");
     }
     if dev {
-        let url = env::var("FW_DEV_URL").unwrap_or_else(|_| "http://localhost:5173".to_owned());
-        command.env("FW_DEV_URL", url);
+        // Só aponta o shell para o Vite se o servidor estiver realmente aberto
+        // (ou se FW_DEV_URL foi definido explicitamente). Caso contrário o
+        // shell host usa a página local fw://hello e não cai em about:blank.
+        let url = env::var("FW_DEV_URL")
+            .ok()
+            .filter(|url| !url.is_empty())
+            .or_else(|| {
+                use std::net::{TcpStream, ToSocketAddrs};
+                use std::time::Duration;
+                let address = ("127.0.0.1", 5173);
+                let reachable = address
+                    .to_socket_addrs()
+                    .ok()
+                    .and_then(|mut addresses| addresses.next())
+                    .and_then(|socket| {
+                        TcpStream::connect_timeout(&socket, Duration::from_millis(200)).ok()
+                    })
+                    .is_some();
+                reachable.then(|| "http://localhost:5173".to_owned())
+            });
+        if let Some(url) = url {
+            println!("fw: dev URL {url} (HMR)");
+            command.env("FW_DEV_URL", url);
+        } else {
+            println!("fw: Vite não detectado em :5173; usando página local fw://hello");
+            command.env_remove("FW_DEV_URL");
+        }
     }
     let error = command.exec();
     eprintln!("fw: não foi possível iniciar o compositor: {error}");
