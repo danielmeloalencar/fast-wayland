@@ -5,7 +5,11 @@ use std::{collections::HashSet, ffi::OsString, sync::Arc, time::Instant};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
-    input::{keyboard::XkbConfig, pointer::CursorImageStatus, Seat, SeatState},
+    input::{
+        keyboard::XkbConfig,
+        pointer::{CursorImageStatus, RelativeMotionEvent},
+        Seat, SeatState,
+    },
     reexports::{
         calloop::{EventLoop, LoopSignal},
         wayland_server::{
@@ -19,10 +23,13 @@ use smithay::{
         compositor::{CompositorClientState, CompositorState},
         cursor_shape::CursorShapeManagerState,
         output::OutputManagerState,
+        pointer_constraints::PointerConstraintsState,
+        relative_pointer::RelativePointerManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::{decoration::XdgDecorationState, XdgShellState},
         shm::ShmState,
         socket::ListeningSocketSource,
+        xdg_activation::{XdgActivationHandler, XdgActivationState},
     },
 };
 
@@ -43,6 +50,9 @@ pub struct FwState {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub decoration_state: XdgDecorationState,
+    pub activation_state: XdgActivationState,
+    pub pointer_constraints_state: PointerConstraintsState,
+    pub relative_pointer_state: RelativePointerManagerState,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Self>,
@@ -62,6 +72,8 @@ pub struct FwState {
     pub xdg_resize_acks: u32,
     /// Janelas minimizadas com sua última posição (restauração em M5-03).
     pub minimized_windows: Vec<(Window, Point<i32, Logical>)>,
+    /// Último serial de input, usado para validar tokens de xdg-activation.
+    pub last_input_serial: Option<Serial>,
     pub tx_serial: u32,
     pub tx_requested_at: Option<Instant>,
     pub tx_acked: bool,
@@ -92,7 +104,12 @@ impl FwState {
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
         let decoration_state = XdgDecorationState::new::<Self>(dh);
-        tracing::info!("protocolo xdg-decoration (SSD) registrado no display");
+        let activation_state = XdgActivationState::new::<Self>(dh);
+        let pointer_constraints_state = PointerConstraintsState::new::<Self>(dh);
+        let relative_pointer_state = RelativePointerManagerState::new::<Self>(dh);
+        tracing::info!(
+            "protocolos xdg-decoration/xdg-activation/pointer-constraints/relative-pointer registrados"
+        );
         let shm_state = ShmState::new::<Self>(dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let mut seat_state = SeatState::new();
@@ -135,6 +152,9 @@ impl FwState {
             compositor_state,
             xdg_shell_state,
             decoration_state,
+            activation_state,
+            pointer_constraints_state,
+            relative_pointer_state,
             shm_state,
             output_manager_state,
             seat_state,
@@ -148,6 +168,7 @@ impl FwState {
             resize_acked_surface: None,
             xdg_resize_acks: 0,
             minimized_windows: Vec::new(),
+            last_input_serial: None,
             tx_serial: 0,
             tx_requested_at: None,
             tx_acked: false,
@@ -364,6 +385,43 @@ impl FwState {
             self.space.map_element(window, location, false);
         }
         tracing::info!("xdg restore: {count} janela(s) restaurada(s)");
+    }
+
+    /// Ativação sintética via token externo (valida o caminho do protocolo sem cliente estranho).
+    pub fn send_test_activation(&mut self) {
+        let Some(window) = self.first_client() else {
+            return;
+        };
+        let Some(surface) = window
+            .toplevel()
+            .map(|toplevel| toplevel.wl_surface().clone())
+        else {
+            return;
+        };
+        let (token, data) = self.activation_state.create_external_token(None);
+        let (token, data) = (token.clone(), data.clone());
+        self.request_activation(token, data, surface);
+    }
+
+    /// Movimento relativo sintético (sem libinput) para validar o caminho do
+    /// protocolo em `fw dev`, onde o winit só produz movimento absoluto.
+    pub fn send_test_relative_motion(&mut self, dx: f64, dy: f64) {
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let under = self.surface_under(pointer.current_location());
+        let utime = u64::try_from(self.start_time.elapsed().as_micros()).unwrap_or(0);
+        pointer.relative_motion(
+            self,
+            under,
+            &RelativeMotionEvent {
+                delta: (dx, dy).into(),
+                delta_unaccel: (dx, dy).into(),
+                utime,
+            },
+        );
+        pointer.frame(self);
+        tracing::info!("relative motion sintético: ({dx}, {dy})");
     }
 
     /// Resumo do teste de resize xdg (acks recebidos).
