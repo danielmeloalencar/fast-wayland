@@ -5,7 +5,7 @@ use std::{collections::HashSet, ffi::OsString, sync::Arc, time::Instant};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
-    input::{keyboard::XkbConfig, Seat, SeatState},
+    input::{keyboard::XkbConfig, pointer::CursorImageStatus, Seat, SeatState},
     reexports::{
         calloop::{EventLoop, LoopSignal},
         wayland_server::{
@@ -17,6 +17,7 @@ use smithay::{
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
+        cursor_shape::CursorShapeManagerState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::XdgShellState,
@@ -25,11 +26,15 @@ use smithay::{
     },
 };
 
-use crate::{config, CalloopData};
+use crate::{config, cursor, CalloopData};
 
 pub struct FwState {
     /// Configuração efetiva (keymap, repeat, cursor, escalas).
     pub config: config::Config,
+    /// Estado do protocolo `wp_cursor_shape_v1` e imagem atual do cursor.
+    pub cursor_shape_state: CursorShapeManagerState,
+    pub cursor_image: CursorImageStatus,
+    pub cursor_theme: cursor::CursorTheme,
     pub start_time: std::time::Instant,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
@@ -72,6 +77,9 @@ impl FwState {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let start_time = std::time::Instant::now();
         let config = config::from_env();
+        let cursor_shape_state = CursorShapeManagerState::new::<Self>(dh);
+        tracing::info!("protocolo wp_cursor_shape_v1 registrado no display");
+        let cursor_theme = cursor::CursorTheme::new(&config.cursor_theme, config.cursor_size);
 
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
@@ -106,6 +114,9 @@ impl FwState {
 
         Ok(Self {
             config,
+            cursor_shape_state,
+            cursor_image: CursorImageStatus::default_named(),
+            cursor_theme,
             start_time,
             socket_name,
             display_handle: dh.clone(),

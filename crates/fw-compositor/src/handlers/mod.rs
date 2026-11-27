@@ -5,8 +5,8 @@ mod compositor;
 mod xdg_shell;
 
 use smithay::{
-    delegate_data_device, delegate_output, delegate_seat,
-    input::{Seat, SeatHandler, SeatState},
+    delegate_cursor_shape, delegate_data_device, delegate_output, delegate_seat,
+    input::{pointer::CursorImageStatus, Seat, SeatHandler, SeatState},
     reexports::wayland_server::{protocol::wl_surface::WlSurface, Resource},
     wayland::{
         output::OutputHandler,
@@ -15,6 +15,7 @@ use smithay::{
             ServerDndGrabHandler,
         },
         selection::SelectionHandler,
+        tablet_manager::TabletSeatHandler,
     },
 };
 
@@ -29,11 +30,9 @@ impl SeatHandler for FwState {
         &mut self.seat_state
     }
 
-    fn cursor_image(
-        &mut self,
-        _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
-    ) {
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        tracing::debug!("cursor do seat: {image:?}");
+        self.cursor_image = image;
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
@@ -44,6 +43,10 @@ impl SeatHandler for FwState {
 }
 
 delegate_seat!(FwState);
+
+// Exigido pelo `Dispatch<WpCursorShapeDeviceV1, ...>` do Smithay.
+impl TabletSeatHandler for FwState {}
+delegate_cursor_shape!(FwState);
 
 impl SelectionHandler for FwState {
     type SelectionUserData = ();
