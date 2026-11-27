@@ -160,11 +160,24 @@ done
 
 decisions="ADR-001 (modelo de processo do WebKit), ADR-003 (sincronização de geometria), ADR-004 (input/holes) — dependem dos spikes M0-04..M0-09"
 if compgen -G "docs/adr/*.md" > /dev/null; then
-  drafts="$(for f in docs/adr/*.md; do grep -qi 'rascunho' "$f" && basename "$f" .md; done | grep -oE 'ADR-[0-9]{3}' | sort -u | paste -sd, -)"
+  drafts="$(for f in docs/adr/*.md; do grep -qi 'rascunho' "$f" && basename "$f" .md; done | grep -oE 'ADR-[0-9]{3}' | sort -u | paste -sd, - || true)"
   [ -z "$drafts" ] || decisions="$drafts (rascunhos; ver docs/adr/)"
 fi
 
 hardware="Debian trixie, máquina real — registrar GPU/driver/versões em M0-03"
+ADR_ENV="docs/adr/ADR-000-ambiente.md"
+if [ -f "$ADR_ENV" ]; then
+  field() {
+    grep -m1 -F "| $1 |" "$ADR_ENV" | awk -F'|' '{gsub(/^ +| +$/, "", $3); print $3}' || true
+  }
+  hw_parts=()
+  value="$(field 'Sistema')"; [ -z "$value" ] || hw_parts+=("$value")
+  value="$(field 'GPU')"; [ -z "$value" ] || hw_parts+=("GPU: $value")
+  value="$(field 'Driver / OpenGL')"; [ -z "$value" ] || hw_parts+=("$value")
+  if [ ${#hw_parts[@]} -gt 0 ]; then
+    hardware="$(printf '%s\n' "${hw_parts[@]}" | paste -sd';' - | sed 's/;/; /g') (ver $ADR_ENV)"
+  fi
+fi
 
 {
   echo "# STATUS (gerado por scripts/status.sh a partir de docs/ROADMAP.md — não editar à mão)"

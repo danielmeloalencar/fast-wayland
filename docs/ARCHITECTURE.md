@@ -21,7 +21,7 @@
 ```
 - **Hipótese padrão (B):** `fw-shell-host` é um processo separado que o compositor inicia, passando um fd de socket Wayland marcado como *privilegiado*. Ele cria um `xdg_toplevel` fullscreen sem decoração por output; o compositor reconhece o cliente privilegiado e o trata como **plano do shell** (não aparece na lista de janelas). Vantagens: isolamento de crash, compositor não linka WebKit, usa pilha madura (WebKitGTK 6.0/GTK4).
 - **Alternativa (A):** WPE WebKit embutido no processo do compositor exportando dmabuf direto. Menos hops, mas acopla estabilidade ao WebKit. Só se B falhar em latência/sincronia.
-- Pacotes Debian trixie (WebKitGTK 6.0 `libwebkitgtk-6.0-*`, WPE `libwpewebkit-*`, `libwpe`, `wpebackend-fdo`) **devem ser verificados** em M0-03; não presumir versão.
+- Pacotes Debian trixie confirmados em M0-03 (ADR-000): WebKitGTK 6.0 `libwebkitgtk-6.0-4`/`-dev` (2.52.6 instalado, 2.54.3 candidato), WPE `libwpewebkit-2.0-1`/`-dev` (2.48.3), `libwpe-1.0-1`, `libwpebackend-fdo-1.0-1`. pnpm não existe nos repos trixie (instalar via npm).
 - 1 página por output: `<Outputs>` do SDK vira contexto do output atual; estado `useState` é **por output**; estado compartilhado usa `useSharedState`/`usePersistedState` (sincronizado via compositor).
 
 ## 3. Composição: "buracos" (holes) + recorte de oclusão 🔬

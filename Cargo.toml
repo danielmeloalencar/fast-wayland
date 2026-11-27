@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/fw-cli",
     "crates/fw-compositor",
 ]
 
