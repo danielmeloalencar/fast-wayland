@@ -26,7 +26,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M1-04 · xdg-shell completo (toplevel, popup, estados max/min/fullscreen, configure/ack) + xdg-decoration (SSD) · M1-01 · weston-terminal, foot, Firefox (perfil isolado), GTK4 abrem e redimensionam; Qt não disponível no ambiente
 - [x] M1-05 · Z-order, foco, ativação (xdg-activation), pointer-constraints, relative-pointer · M1-04 · protocolos registrados e validados sinteticamente; captura em jogo/Blender delegada ao teste hw
 - [x] M1-06 · Clipboard, primary selection, drag-and-drop (data-device) · M1-04 · handlers/servidor implementados e testados; copiar/colar e DnD entre 2 apps delegados ao teste hw
-- [ ] M1-07 · dmabuf, viewporter, presentation-time, fractional-scale, single-pixel-buffer · M1-04 · vídeo/GL em clientes sem artefatos
+- [~ @opencode 2026-11-27] M1-07 · dmabuf, viewporter, presentation-time, fractional-scale, single-pixel-buffer · M1-04 · vídeo/GL em clientes sem artefatos
 - [ ] M1-08 · layer-shell (clientes externos), foreign-toplevel, idle-notify, ext-session-lock · M1-04 · `waybar`/`swaylock` funcionam
 - [ ] M1-09 · Watchdog, atalho de emergência, crash handler, sessão systemd --user, `.desktop` de sessão · M1-02 · sessão iniciável do display manager e encerrável
 - [ ] M1-10 · Scanout direto para fullscreen opaco + damage tracking correto · M1-07 · CPU/GPU ociosos ~0 sem mudanças
