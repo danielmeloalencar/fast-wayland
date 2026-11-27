@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-04
+- Entregue: decoração React da spec — `WindowLayer` (layout puro + contexto por janela), `Window.Frame/Surface`, `TitleBar` com arrasto via `setGeometry`, `WindowIcon/Title/Button`, `ResizeHandles`, `Backdrop` e `useHoleReport` (mede o DOM e publica as regiões visíveis ao compositor).
+- Evidência: 5 testes vitest no `@fast-wayland/react` com `fw-mock`, incluindo a decoração completa do north-star renderizada (`data-fw-frame`, `data-fw-hole="primary"`, `data-fw-titlebar`, `data-fw-action="close"`, `data-fw-resize="top-left"`). `scripts/check.sh` verde.
+- Limitação: blur ainda é CSS (M3-06); arrasto de bordas será refinado em M5-02.
+
 ### 2026-11-27 · @opencode · M4-03
 - Entregue: pacote `@fast-wayland/react` com `Shell`/`Shell.mount`, `Outputs`, `Desktop`, `Layer`, `Overlay`, `Widget` e hooks de estado (`useWindows`, `useWorkspaces`, `useActiveWorkspace`, `useOutputs`, `useShell`, `useKeybind`, `useClock`, `usePersistedState`, `useSharedState`). O estado wire do core é adaptado para a API camelCase com métodos de comando da spec.
 - Descoberto: `KeyboardEvent.key` usa `ArrowLeft` enquanto a spec escreve `Left` — aliases no parser. Persistência ainda é `localStorage` provisório (M2-06/M4-05 trocam pelo compositor).
