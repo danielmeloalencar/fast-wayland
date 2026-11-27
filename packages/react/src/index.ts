@@ -40,6 +40,26 @@ export {
 } from "./hooks.js";
 export type { ShellApi } from "./hooks.js";
 
+export {
+  Backdrop,
+  ResizeHandles,
+  TitleBar,
+  Window,
+  WindowButton,
+  WindowIcon,
+  WindowLayer,
+  WindowTitle,
+  useHoleReport,
+} from "./window.js";
+export type {
+  BackdropProps,
+  FrameProps,
+  SurfaceProps,
+  TitleBarProps,
+  WindowAction,
+  WindowLayerProps,
+} from "./window.js";
+
 export type {
   Edge,
   FwOutput,
