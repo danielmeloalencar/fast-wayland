@@ -74,7 +74,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [x] M4-02 · `fw-mock`: compositor falso p/ testes e Storybook · M4-01 · vitest roda sem Wayland · ✔ evidência: tasks/M4-02.md
 - [x] M4-03 · React: `Shell`, `Outputs`, `Desktop`, `Layer`, `Overlay`, `Widget`, hooks de estado · M4-01 · trecho do north-star compila e roda no mock · ✔ evidência: tasks/M4-03.md
 - [x] M4-04 · React: `WindowLayer`, `Window.Frame/Surface`, `TitleBar`, `WindowIcon/Title/Button`, `ResizeHandles`, `useWindow`, oclusão automática · M4-03,M3-03 · decoração do north-star funciona · ✔ evidência: tasks/M4-04.md
-- [~ @opencode 2026-11-27] M4-05 · Hooks de serviços: `useApps`, `useTray`, `useNotifications`, `useSession`, `useClock`, `useKeybind`, `usePersistedState`, `useSharedState`, `useShell` · M4-03,M2-06 · tipados, documentados, testados no mock
+- [x] M4-05 · Hooks de serviços: `useApps`, `useTray`, `useNotifications`, `useSession`, `useClock`, `useKeybind`, `usePersistedState`, `useSharedState`, `useShell` · M4-03,M2-06 · tipados, documentados, testados no mock · ✔ evidência: tasks/M4-05.md
 - [x] M4-06 · Layouts puros em core: `floating`, `tiling`, `bsp`, API para customizados · M4-01 · testes de propriedade · ✔ evidência: tasks/M4-06.md
 - [ ] M4-07 · `@fast-wayland/vanilla` (Custom Elements) · M4-04 · mini-desktop sem framework
 - [ ] M4-08 · `@fast-wayland/vue` · M4-04 · mini-desktop em Vue

@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-05
+- Entregue: hooks de serviços tipados e documentados. `usePersistedState`/`useSharedState` agora usam comandos do compositor e confirmam por eventos (ADR-006); `useService`, `useApps`, `useTray`, `useNotifications` e `useSession` consomem eventos de serviço com helpers de comando. README do pacote documenta a API; `fw-mock` broadcasta os eventos de persistência.
+- Evidência: 8 testes vitest (3 novos com jsdom) cobrindo confirmação otimista, broadcast entre outputs e tipagem de apps/tray/sessão. `scripts/check.sh` verde.
+- Próximo: M4-06 layouts (já feito), M4-10 conformance e M5-02/03 (interações de janela).
+
 ### 2026-11-27 · @opencode · M2-06
 - Entregue: estado `persisted`/`shared` autoritativo no compositor (`persist.rs`), gravado atomicamente em `$XDG_STATE_HOME/fast-wayland/state.json`. Comandos `set_persisted`/`set_shared` validados geram eventos broadcast; cada shell recebe os mapas completos ao conectar. ADR-006 e spec §3 atualizadas.
 - Evidência: sonda IPC Python sobre `--protocol-test`: `set_persisted {theme:dark}` aceito, arquivo gravado; após watchdog (crash simulado) e reinício, evento `persisted {"theme":"dark"}` foi entregue. 47 testes no bin; `scripts/check.sh` verde.
