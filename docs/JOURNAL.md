@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M5-03
+- Entregue: restauração de geometria ao sair de maximize/fullscreen (`saved_geometry` por superfície), aplicada tanto a comandos do compositor quanto a requests xdg do cliente.
+- Evidência: `--command-test` com `foot` restaurou `696x494` em `(200,200)`; sonda IPC com `org.gnome.Calculator` (GTK4) restaurou `360x616` em `(240,230)` após maximize/fullscreen, com `restaurado=true` nos logs. `scripts/check.sh` verde.
+- Limitação: Qt não está instalado; verificação visual em HW-13.
+
 ### 2026-11-27 · @opencode · M5-02
 - Entregue: grabs interativos no compositor. `start_move`/`start_resize` validados, `grab.rs` puro com 4 bordas + 4 cantos e tamanho mínimo, eventos `window:grab`/`window:grab-end` com posição/geometria. React `TitleBar` e `ResizeHandles` passaram a chamar `startMove()`/`startResize(edge)`.
 - Limitação (ADR-003): arrasto move direto por fluidez; `setGeometry`+ack segue para mudanças discretas. Validação visual em HW-10/M9-03.
