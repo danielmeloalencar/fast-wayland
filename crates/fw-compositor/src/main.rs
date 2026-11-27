@@ -10,6 +10,7 @@ mod damage;
 mod drm;
 mod handlers;
 mod input;
+mod ipc;
 mod keybinds;
 mod model;
 mod outputs;
@@ -18,12 +19,17 @@ mod watchdog;
 mod wayland_source;
 mod winit;
 
-use std::sync::Arc;
+use std::{
+    sync::{mpsc::Sender, Arc},
+    time::Duration,
+};
 
+use fw_ipc::Message;
+use serde_json::json;
 use smithay::{
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::{
-        calloop::{timer::TimeoutAction, timer::Timer, EventLoop},
+        calloop::{channel, timer::TimeoutAction, timer::Timer, EventLoop},
         wayland_server::{Display, DisplayHandle},
     },
 };
@@ -38,6 +44,20 @@ pub struct CalloopData {
     state: FwState,
     display_handle: DisplayHandle,
     display: Display<FwState>,
+    /// Frames para os shells conectados (thread IPC).
+    ipc_out: Sender<Vec<u8>>,
+    ipc_clients: usize,
+}
+
+fn send_ipc(out: &Sender<Vec<u8>>, message: &Message) {
+    match ipc::frame(message) {
+        Ok(frame) => {
+            if out.send(frame).is_err() {
+                tracing::warn!("IPC: thread de saída encerrada");
+            }
+        }
+        Err(err) => tracing::warn!("IPC: falha ao codificar mensagem: {err}"),
+    }
 }
 
 fn usage() {
@@ -117,6 +137,7 @@ fn init_headless(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
                     state,
                     display_handle,
                     display,
+                    ..
                 } = data;
                 if let Err(err) = display.dispatch_clients(state) {
                     tracing::error!("dispatch_clients falhou: {err}");
@@ -185,11 +206,94 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display_handle = display.handle();
     let state = FwState::new(&mut event_loop, &display_handle)?;
 
+    let (ipc_sender, ipc_channel) = channel::channel::<ipc::IpcIn>();
+    let (ipc_socket, ipc_out) = ipc::spawn(ipc_sender)?;
+    tracing::info!("IPC: socket do shell em {}", ipc_socket.display());
+    std::env::set_var("FW_IPC_SOCKET", &ipc_socket);
+
     let mut data = CalloopData {
         state,
         display_handle,
         display,
+        ipc_out,
+        ipc_clients: 0,
     };
+
+    // Mensagens do shell → estado do compositor.
+    event_loop.handle().insert_source(
+        ipc_channel,
+        |event: channel::Event<ipc::IpcIn>, (), data: &mut CalloopData| match event {
+            channel::Event::Msg(ipc::IpcIn::Connected(id)) => {
+                data.ipc_clients += 1;
+                tracing::info!("IPC: cliente {id} conectado");
+                send_ipc(
+                    &data.ipc_out,
+                    &Message::Snapshot {
+                        state: data.state.model.snapshot(),
+                    },
+                );
+                tracing::info!(
+                    "IPC: snapshot enviado ao shell ({} conectado(s))",
+                    data.ipc_clients
+                );
+            }
+            channel::Event::Msg(ipc::IpcIn::Disconnected(id)) => {
+                data.ipc_clients = data.ipc_clients.saturating_sub(1);
+                tracing::info!("IPC: cliente {id} desconectado");
+            }
+            channel::Event::Msg(ipc::IpcIn::Message(id, message)) => match message {
+                Message::Hello { version, .. } => {
+                    send_ipc(
+                        &data.ipc_out,
+                        &Message::HelloOk {
+                            version: version.min(1),
+                        },
+                    );
+                }
+                Message::Command { id, name, args } => {
+                    let (ok, result) = match data.state.dispatch_command(&name, &args) {
+                        Ok(value) => (true, value),
+                        Err(err) => {
+                            tracing::info!("IPC: comando {name} recusado: {err}");
+                            (false, json!({"error": err.to_string()}))
+                        }
+                    };
+                    send_ipc(&data.ipc_out, &Message::CommandResult { id, ok, result });
+                }
+                Message::Holes { output, regions } => {
+                    data.state.shell_regions = regions;
+                    data.state.invalidate();
+                    tracing::info!(
+                        "IPC: {} região(ões) do shell em {output}",
+                        data.state.shell_regions.len()
+                    );
+                }
+                Message::Ack { serial } => {
+                    if u64::from(data.state.tx_serial) == serial {
+                        data.state.tx_acked = true;
+                        tracing::info!("IPC: ack da transação {serial} recebido");
+                    }
+                }
+                other => tracing::debug!("IPC: cliente {id} enviou mensagem ignorada: {other:?}"),
+            },
+            channel::Event::Closed => tracing::warn!("IPC: canal de entrada encerrado"),
+        },
+    )?;
+
+    // Patches/events gerados pelo estado (input, keybinds) vão para o shell.
+    let flush = Timer::from_duration(Duration::from_millis(16));
+    event_loop
+        .handle()
+        .insert_source(flush, |_, (), data: &mut CalloopData| {
+            let patches = std::mem::take(&mut data.state.pending_patches);
+            if !patches.is_empty() {
+                send_ipc(&data.ipc_out, &Message::Patch { patches });
+            }
+            for event in data.state.drain_events() {
+                send_ipc(&data.ipc_out, &event);
+            }
+            TimeoutAction::ToDuration(Duration::from_millis(16))
+        })?;
 
     let mut watchdog_seconds = config.watchdog_seconds;
     if let Some(index) = clients

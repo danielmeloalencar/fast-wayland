@@ -52,3 +52,11 @@ Limitação do soak: a execução planejada de 1800 s foi interrompida por decis
 - O compositor precisa saber qual cliente é privilegiado (`app_id` por enquanto; depois protocolo dedicado em `fw-ipc`).
 - Revalidar RSS com 2+ outputs e corrigir o pico de 293 MB em M3/M9-03.
 - A (WPE) só volta a ser considerada se B falhar nos orçamentos de M9-03.
+
+## Implementação M3-01 (2026-11-27) — ponte real e aceleração
+
+- O compositor publica o IPC em `FW_IPC_SOCKET` (padrão `$XDG_RUNTIME_DIR/fast-wayland-ipc.sock`) numa thread própria; o shell host conecta e recebe `snapshot`/`patch`/`event`, além de responder `command`/`holes`/`ack`. Nenhum socket Wayland é compartilhado com o WebKit.
+- O `fw-shell-host` cria uma janela por monitor GDK (`fullscreen_on_monitor`), carrega `fw://hello/index.html` com CSP restritiva (`default-src 'none'`; nenhuma rede) e injeta o bridge `window.fw`/`window.__fwReceive`. O app_id privilegiado passou a `dev.fastwayland.shell`.
+- Evidência aninhada (winit + `foot`, driver NVIDIA 620.70.10): `IPC: shell conectado`, `snapshot enviado ao shell`, `app_id_changed: shell host privilegiado detectado`, `bridge JS → IPC: ok {"focused":...}` (comando `focus` iniciado no DOM), `bridge IPC → JS: atalho: n=9` (evento `keybind`), frame clock **60 FPS** em regime, sem crash do compositor. RSS do host ~294 MB — acima do orçamento de ~250 MB/output já registrado em M0-09; investigar em M9-03.
+- **Renderização acelerada:** WebKitGTK 6.0 usa compositing acelerado por padrão; nesta máquina o driver expõe EGL externo via `libnvidia-egl-gbm1 1.1.4-2` e `libnvidia-egl-wayland21 1.0.2-1` (ADR-000/INF-04) e a página rodou a 60 FPS sem artefatos reportados pelo frame clock. **Fallback documentado:** `WEBKIT_DISABLE_COMPOSITING_MODE=1 fw-shell-host` força o caminho de software se houver artefatos/CRC em outra GPU; nenhuma tarefa futura depende da aceleração NVIDIA específica (M1-12/ADR-005 medirá a matriz).
+- Limitação: a oclusão visual final (buracos/alpha na composição) continua sem captura de tela — critério de M3-03/HW-09, não recriado aqui.

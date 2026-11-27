@@ -134,13 +134,14 @@ pub struct FwState {
     pub keybindings: KeyBindings,
     /// Workspace ativo; `Super+n` muda este valor no Rust (M2-05).
     pub active_workspace: String,
-    /// Eventos para o shell (`fw_ipc::Message::Event`), drenados quando a
-    /// ponte IPC existir (M3-01).
+    /// Eventos para o shell (`fw_ipc::Message::Event`), enviados pela ponte IPC (M3-01).
     pub pending_events: Vec<fw_ipc::Message>,
+    /// Regiões visíveis do shell por output (ADR-004), recebidas via IPC.
+    pub shell_regions: Vec<fw_ipc::Region>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
-pub const SHELL_APP_ID: &str = "dev.fastwayland.shell.spike";
+pub const SHELL_APP_ID: &str = "dev.fastwayland.shell";
 
 /// Retângulos opacos/visíveis do shell (o complemento são os buracos).
 /// Formato: `--regions=x,y,w,h;...` — mesmo contrato do `fw-shell-host`.
@@ -280,6 +281,7 @@ impl FwState {
             keybindings,
             active_workspace: "1".to_owned(),
             pending_events: Vec::new(),
+            shell_regions: Vec::new(),
         })
     }
 

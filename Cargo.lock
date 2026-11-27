@@ -592,7 +592,9 @@ dependencies = [
 name = "fw-shell-host"
 version = "0.1.0"
 dependencies = [
+ "fw-ipc",
  "gtk4",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "webkit6",

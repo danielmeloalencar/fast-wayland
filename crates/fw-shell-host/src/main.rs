@@ -1,8 +1,10 @@
-//! Spike S2 — shell `WebKitGTK` 6.0 fullscreen transparente.
-//! Página 100% local (`fw://`), sem rede. Medidas: alpha no DOM, FPS do frame
-//! clock, `set_input_region` do GDK e RSS em /proc. Ver `docs/adr/ADR-001-processo-webkit.md`.
+//! `fw-shell-host` produtivo (M3-01) — `WebKitGTK` 6.0, uma página por output.
+//! Conteúdo apenas `fw://` com CSP restritiva; ponte IPC com o compositor via
+//! `fw-ipc`; nenhuma rede. Ver `docs/adr/ADR-001-processo-webkit.md`.
 
-use std::cell::Cell;
+mod ipc;
+
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -10,30 +12,82 @@ use gtk4::cairo::{RectangleInt, Region};
 use gtk4::gio::prelude::ApplicationExt;
 use gtk4::glib;
 use gtk4::prelude::*;
+use ipc::ShellBridge;
 use webkit6::prelude::*;
-use webkit6::WebView;
+use webkit6::{UserContentInjectedFrames, UserScript, UserScriptInjectionTime, WebView};
+
+thread_local! {
+    /// Mantém as conexões IPC vivas enquanto a aplicação GTK existir.
+    static BRIDGES: RefCell<Vec<Rc<RefCell<ShellBridge>>>> = const { RefCell::new(Vec::new()) };
+}
 
 const HTML: &str = r#"<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src fw: data:; script-src 'none'">
-<title>fast-wayland shell spike</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src fw: data:; connect-src 'none'">
+<title>fast-wayland · hello</title>
 <style>
-  html, body { margin: 0; width: 100%; height: 100%; background: rgba(0,0,0,0); color: white; font-family: sans-serif; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.82; } }
-  .panel { position: absolute; top: 24px; left: 24px; padding: 16px 20px; border-radius: 10px;
-           background: rgba(20, 24, 32, 0.55); border: 1px solid rgba(255,255,255,0.18);
-           animation: pulse 2s ease-in-out infinite; }
-  .panel h1 { margin: 0 0 4px; font-size: 20px; }
-  .panel p { margin: 0; opacity: 0.75; font-size: 13px; }
-  .opaque { position: absolute; right: 24px; bottom: 24px; width: 160px; height: 48px;
-            background: rgba(255,255,255,0.9); border-radius: 8px; }
+  html, body { margin: 0; width: 100%; height: 100%; background: rgba(0,0,0,0);
+               color: #f4f6fb; font: 14px/1.5 system-ui, sans-serif; }
+  .panel { position: absolute; top: 24px; left: 24px; padding: 16px 20px; border-radius: 12px;
+           background: rgba(18, 22, 30, 0.62); border: 1px solid rgba(255,255,255,0.18); }
+  h1 { margin: 0 0 8px; font-size: 18px; }
+  .row { opacity: 0.82; }
+  button { margin-top: 10px; padding: 6px 12px; border-radius: 6px; border: 1px solid #7aa2f7;
+           background: rgba(122,162,247,0.18); color: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
-  <div class="panel"><h1>fast-wayland</h1><p>Spike S2 · WebKitGTK transparente</p></div>
-  <div class="opaque"></div>
+  <div class="panel">
+    <h1 id="title">fast-wayland · hello</h1>
+    <div class="row" id="windows">janelas: …</div>
+    <div class="row" id="workspace">workspace: …</div>
+    <div class="row" id="event">atalho: …</div>
+    <button id="close">fechar primeira janela</button>
+  </div>
+<script>
+  let state = { windows: {}, workspaces: {}, outputs: {}, urgency: {} };
+  let tested = false;
+  const $ = (id) => document.getElementById(id);
+  function maybeTestCommand() {
+    if (tested) return;
+    const id = Object.keys(state.windows || {})[0];
+    if (!id) return;
+    tested = true;
+    window.fw.command("focus", { id })
+      .then((result) => { window.__fwLastResult = "ok " + JSON.stringify(result); })
+      .catch((error) => { window.__fwLastResult = "erro " + error.message; });
+  }
+  function render() {
+    $("windows").textContent = "janelas: " + Object.keys(state.windows).length;
+    const active = Object.values(state.workspaces || {}).find((workspace) => workspace.active);
+    $("workspace").textContent = "workspace: " + (active ? active.name : "—");
+  }
+  document.addEventListener("fw-message", (event) => {
+    const message = event.detail;
+    if (message.type === "snapshot") { state = message.state || state; render(); maybeTestCommand(); }
+    if (message.type === "patch") {
+      for (const patch of message.patches) {
+        const slice = state[patch.slice] || (state[patch.slice] = {});
+        if (patch.op === "remove") delete slice[patch.key];
+        else slice[patch.key] = patch.value;
+      }
+      render();
+      maybeTestCommand();
+    }
+    if (message.type === "event" && message.name === "keybind") {
+      $("event").textContent = "atalho: n=" + (message.data && message.data.n !== undefined ? message.data.n : "?");
+    }
+  });
+  $("close").addEventListener("click", async () => {
+    const id = Object.keys(state.windows)[0];
+    if (!id) return;
+    try { await window.fw.command("close", { id }); }
+    catch (error) { $("event").textContent = "comando recusado: " + error.message; }
+  });
+  render();
+</script>
 </body>
 </html>"#;
 
@@ -47,10 +101,9 @@ fn rss_kb() -> Option<u64> {
 }
 
 /// Retângulos visíveis recebidos do compositor (`--regions=x,y,w,h;...`).
-/// O complemento são os buracos, onde o ponteiro deve passar aos clientes.
 fn parse_regions() -> Vec<RectangleInt> {
     let fallback = vec![
-        RectangleInt::new(24, 24, 420, 90),
+        RectangleInt::new(24, 24, 420, 140),
         RectangleInt::new(800, 600, 160, 48),
     ];
     let Some(arg) = std::env::args().find(|arg| arg.starts_with("--regions=")) else {
@@ -76,45 +129,36 @@ fn parse_regions() -> Vec<RectangleInt> {
     }
 }
 
-/// Input region: apenas os retângulos visíveis capturam ponteiro; o resto passa
-/// para os clientes (equivalente ao `wl_surface.set_input_region` do compositor).
-fn install_input_region(window: &gtk4::ApplicationWindow, rects: &[RectangleInt]) {
+fn install_input_region(window: &gtk4::ApplicationWindow) {
     let Some(surface) = window.surface() else {
         tracing::warn!("surface GDK indisponível; input region não aplicada");
         return;
     };
     let region = Region::create();
-    for rect in rects {
-        if let Err(err) = region.union_rectangle(rect) {
+    for rect in parse_regions() {
+        if let Err(err) = region.union_rectangle(&rect) {
             tracing::warn!("falha ao construir input region: {err}");
             return;
         }
     }
     surface.set_input_region(&region);
-    let gdk_display = gtk4::prelude::WidgetExt::display(window);
-    tracing::info!(
-        "set_input_region: {} retângulos; backend suporta input shapes: {}",
-        rects.len(),
-        gdk_display.supports_input_shapes()
-    );
+    tracing::info!("set_input_region aplicado ao output");
 }
 
-fn log_measurements(window: &gtk4::ApplicationWindow, webview: &WebView) {
-    // FPS: contagem de atualizações do frame clock do GTK (proxy do refresh).
-    if let Some(clock) = window.frame_clock() {
-        let frames = Rc::new(Cell::new(0u64));
-        let counter = Rc::clone(&frames);
-        clock.connect_paint(move |_| counter.set(counter.get() + 1));
-        glib::timeout_add_local(Duration::from_secs(1), move || {
-            let total = frames.replace(0);
-            tracing::info!("FPS (frame clock): {total} frames/s");
-            glib::ControlFlow::Continue
-        });
-    } else {
-        tracing::warn!("sem frame clock: não foi possível medir FPS");
-    }
-
-    // Força ciclos de desenho para que o frame clock seja um proxy de FPS sob carga.
+fn log_measurements(window: &gtk4::ApplicationWindow) {
+    let Some(clock) = window.frame_clock() else {
+        tracing::warn!("sem frame clock: FPS indisponível");
+        return;
+    };
+    let frames = Rc::new(std::cell::Cell::new(0u64));
+    let counter = Rc::clone(&frames);
+    clock.connect_paint(move |_| counter.set(counter.get() + 1));
+    let meter = Rc::clone(&frames);
+    glib::timeout_add_local(Duration::from_secs(1), move || {
+        let total = meter.replace(0);
+        tracing::info!("FPS (frame clock): {total} frames/s");
+        glib::ControlFlow::Continue
+    });
     let weak = window.downgrade();
     glib::timeout_add_local(Duration::from_millis(16), move || {
         if let Some(window) = weak.upgrade() {
@@ -122,43 +166,25 @@ fn log_measurements(window: &gtk4::ApplicationWindow, webview: &WebView) {
         }
         glib::ControlFlow::Continue
     });
-
-    // RSS do processo do shell host.
     glib::timeout_add_local(Duration::from_secs(1), || {
         if let Some(kb) = rss_kb() {
             tracing::info!("RSS: {kb} kB");
-        } else {
-            tracing::warn!("VmRSS indisponível em /proc/self/status");
         }
         glib::ControlFlow::Continue
     });
-
-    // Alpha: lê as cores computadas de body e do painel translúcido após o DOM load.
-    let webview_for_js = webview.clone();
-    glib::timeout_add_local(Duration::from_secs(1), move || {
-        let script = "(()=>{const p=document.querySelector('.panel');return JSON.stringify({body:getComputedStyle(document.body).backgroundColor,panel:p?getComputedStyle(p).backgroundColor:null})})()";
-        webview_for_js.evaluate_javascript(
-            script,
-            None,
-            None,
-            None::<&gtk4::gio::Cancellable>,
-            |result| match result {
-                Ok(value) => tracing::info!("alpha (CSS computado): {}", value.to_str()),
-                Err(err) => tracing::warn!("falha ao ler alpha via JS: {err}"),
-            },
-        );
-        glib::ControlFlow::Break
-    });
 }
 
-fn build_window(app: &gtk4::Application) {
+fn build_window(
+    app: &gtk4::Application,
+    output_index: usize,
+    monitor: Option<&gtk4::gdk::Monitor>,
+) {
     let window = gtk4::ApplicationWindow::builder()
         .application(app)
-        .title("fw-shell-host spike")
+        .title(format!("fw-shell-host · output {output_index}"))
         .decorated(false)
         .build();
 
-    // GTK4 usa superfícies ARGB por padrão; o CSS abaixo remove o fundo da janela.
     let provider = gtk4::CssProvider::new();
     provider.load_from_data("window { background: transparent; }");
     let display = gtk4::prelude::WidgetExt::display(&window);
@@ -169,21 +195,119 @@ fn build_window(app: &gtk4::Application) {
     );
 
     let webview = WebView::new();
-    webview.load_html(HTML, Some("fw://spike/index.html"));
+    let content = webview
+        .user_content_manager()
+        .expect("user content manager");
+    content.add_script(&UserScript::new(
+        ipc::BOOTSTRAP_JS,
+        UserContentInjectedFrames::AllFrames,
+        UserScriptInjectionTime::Start,
+        &[],
+        &[],
+    ));
+    content.register_script_message_handler("fw", None);
+
+    match ShellBridge::connect(&webview) {
+        Ok(bridge) => {
+            let weak = ipc::BridgeRef::clone(&Rc::downgrade(&bridge));
+            content.connect_script_message_received(None, move |_, value| {
+                let Some(message) = ipc::parse_from_js(value) else {
+                    return;
+                };
+                if let Some(bridge) = weak.upgrade() {
+                    if let Err(err) = bridge.borrow_mut().send(&message) {
+                        tracing::warn!("IPC: falha ao enviar mensagem do JS: {err}");
+                    }
+                }
+            });
+            BRIDGES.with(|bridges| bridges.borrow_mut().push(bridge));
+        }
+        Err(err) => tracing::warn!("IPC indisponível (modo somente UI): {err}"),
+    }
+
+    let title = format!("fast-wayland · hello · output {output_index}");
+    let script = format!("document.getElementById('title').textContent = {title:?};");
+    let page_webview = webview.clone();
+    glib::timeout_add_local_once(Duration::from_millis(200), move || {
+        page_webview.evaluate_javascript(
+            &script,
+            None,
+            None,
+            None::<&gtk4::gio::Cancellable>,
+            |result| {
+                if let Err(err) = result {
+                    tracing::warn!("falha ao definir título do output: {err}");
+                }
+            },
+        );
+    });
+
+    // Evidência do bridge: lê o resultado do comando `focus` feito pelo JS.
+    let probe = webview.clone();
+    glib::timeout_add_local_once(Duration::from_secs(4), move || {
+        probe.evaluate_javascript(
+            "window.__fwLastResult || 'sem janela/resultado'",
+            None,
+            None,
+            None::<&gtk4::gio::Cancellable>,
+            |result| match result {
+                Ok(value) => tracing::info!("bridge JS → IPC: {}", value.to_str()),
+                Err(err) => tracing::warn!("falha ao ler resultado do bridge: {err}"),
+            },
+        );
+    });
+
+    // Evidência de eventos do compositor (keybind) chegando à página.
+    let probe_events = webview.clone();
+    glib::timeout_add_local_once(Duration::from_secs(5), move || {
+        probe_events.evaluate_javascript(
+            "document.getElementById('event').textContent",
+            None,
+            None,
+            None::<&gtk4::gio::Cancellable>,
+            |result| match result {
+                Ok(value) => tracing::info!("bridge IPC → JS: {}", value.to_str()),
+                Err(err) => tracing::warn!("falha ao ler evento no bridge: {err}"),
+            },
+        );
+    });
+
+    webview.load_html(HTML, Some("fw://hello/index.html"));
     window.set_child(Some(&webview));
-    window.fullscreen();
+    if let Some(monitor) = monitor {
+        window.fullscreen_on_monitor(monitor);
+    } else {
+        window.fullscreen();
+    }
     window.present();
 
     let weak = window.downgrade();
     glib::idle_add_local_once(move || {
         if let Some(window) = weak.upgrade() {
-            let regions = parse_regions();
-            install_input_region(&window, &regions);
+            install_input_region(&window);
         }
     });
+    log_measurements(&window);
+    tracing::info!("shell host pronto: fw://hello/index.html (output {output_index})");
+}
 
-    log_measurements(&window, &webview);
-    tracing::info!("shell host pronto; página fw://spike/index.html");
+fn build_windows(app: &gtk4::Application) {
+    let Some(display) = gtk4::gdk::Display::default() else {
+        build_window(app, 0, None);
+        return;
+    };
+    let monitors = display.monitors();
+    let count = monitors.n_items();
+    if count == 0 {
+        build_window(app, 0, None);
+        return;
+    }
+    for index in 0..count {
+        let monitor = monitors
+            .item(index)
+            .and_then(|item| item.downcast::<gtk4::gdk::Monitor>().ok());
+        build_window(app, index as usize, monitor.as_ref());
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -194,10 +318,9 @@ fn main() -> glib::ExitCode {
     }
 
     let app = gtk4::Application::builder()
-        .application_id("dev.fastwayland.shell.spike")
+        .application_id("dev.fastwayland.shell")
         .build();
-    app.connect_activate(build_window);
-    // Remove os argumentos do spike antes de passar a argv para o GTK.
+    app.connect_activate(build_windows);
     let args: Vec<String> = std::env::args()
         .filter(|arg| !arg.starts_with("--regions="))
         .collect();

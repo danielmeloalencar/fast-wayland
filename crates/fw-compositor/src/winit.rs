@@ -95,6 +95,7 @@ pub fn init_winit(
                 state,
                 display_handle,
                 display: _,
+                ..
             } = data;
             match event {
                 WinitEvent::Resized { size, .. } => {
