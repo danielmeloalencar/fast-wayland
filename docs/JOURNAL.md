@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-06
+- Entregue: `handlers/selection.rs` com clipboard/primary (`SelectionHandler::SelectionUserData = String`, `new_selection`/`send_selection`, `PrimarySelectionHandler`), DnD de cliente e servidor (`ClientDndGrabHandler`/`ServerDndGrabHandler`), `focus_changed` ligado a `set_data_device_focus` + `set_primary_focus` e flag `--selection-test` que publica seleções do compositor.
+- Descoberto: Smithay 0.7 não tem `SelectionSource::new/send`, `SelectionRequest` nem `DataDeviceHandler::drop_handler` — os equivalentes são funções livres (`set_data_device_selection`, `set_primary_selection`, `request_*_client_selection`, `start_dnd`) e callbacks `dropped`. `SelectionSource` só expõe `mime_types()`; o dado vem do `SelectionUserData` do compositor. O serial de `set_selection` de cliente é ignorado pelo servidor 0.7 (valida só o foco do data device).
+- Evidência: teste unitário `payload_is_written_to_the_offer_fd` (UnixStream::pair) → payload escrito integralmente; `--selection-test --watchdog-seconds=4 foot` → `clipboard e primary publicados pelo compositor`, sem panic; `scripts/check.sh` verde (16 testes Rust no bin).
+- Limitação: `wl-copy`/`wl-paste` ausentes e nenhum cliente DnD no ambiente aninhado; copiar/colar entre 2 apps e DnD reais registrados em `scripts/hw-test.sh` (M1-06).
+- Próximo: M1-07 (dmabuf, viewporter, presentation-time, fractional-scale, single-pixel-buffer).
+
 ### 2026-11-27 · @opencode · M1-05
 - Entregue: política de foco/z-order centralizada (`FwState::focus_window`/`clear_focus`; nova janela sobe e ganha foco), `XdgActivationState` com validação de token (<10 s) e serial de input, `PointerConstraintsState` (ativa constraint só na superfície focada), `RelativePointerManagerState` e o braço `InputEvent::PointerMotion` em `process_input_event`; flags `--relative-test` e token externo sintético no `--selftest`.
 - Descoberto: Smithay 0.7 não tem `RelativePointerState` nem `send_relative_motion` públicos — o envio é automático por `PointerHandle::relative_motion`. Só libinput/DRM produz `PointerMotion`; winit emite apenas `PointerMotionAbsolute`, então `fw dev` não exercita o caminho relativo sem teste sintético. `xdg-activation` em 0.7 usa `create_external_token(XdgActivationTokenData)` (não `create_token`) e tokens não são removidos automaticamente — o compositor deve chamar `remove_token`.

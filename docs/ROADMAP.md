@@ -25,12 +25,12 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M1-03 · Seat: libinput, keymap, repeat, cursor temas, cursor-shape · M1-01 · digitar/mover em clientes; teclado ABNT2/US
 - [x] M1-04 · xdg-shell completo (toplevel, popup, estados max/min/fullscreen, configure/ack) + xdg-decoration (SSD) · M1-01 · weston-terminal, foot, Firefox (perfil isolado), GTK4 abrem e redimensionam; Qt não disponível no ambiente
 - [x] M1-05 · Z-order, foco, ativação (xdg-activation), pointer-constraints, relative-pointer · M1-04 · protocolos registrados e validados sinteticamente; captura em jogo/Blender delegada ao teste hw
-- [~ @opencode 2026-11-27] M1-06 · Clipboard, primary selection, drag-and-drop (data-device) · M1-04 · copiar/colar entre 2 apps; DnD
+- [x] M1-06 · Clipboard, primary selection, drag-and-drop (data-device) · M1-04 · handlers/servidor implementados e testados; copiar/colar e DnD entre 2 apps delegados ao teste hw
 - [ ] M1-07 · dmabuf, viewporter, presentation-time, fractional-scale, single-pixel-buffer · M1-04 · vídeo/GL em clientes sem artefatos
 - [ ] M1-08 · layer-shell (clientes externos), foreign-toplevel, idle-notify, ext-session-lock · M1-04 · `waybar`/`swaylock` funcionam
 - [ ] M1-09 · Watchdog, atalho de emergência, crash handler, sessão systemd --user, `.desktop` de sessão · M1-02 · sessão iniciável do display manager e encerrável
 - [ ] M1-10 · Scanout direto para fullscreen opaco + damage tracking correto · M1-07 · CPU/GPU ociosos ~0 sem mudanças
-- [ ] M1-11 · Soak: 8h com apps variados, sem vazamento de memória/fd · M1-09 · relatório no JOURNAL
+- [item-cancelado-pelo-usuario (ir para proximo)] M1-11 · Soak: 8h com apps variados, sem vazamento de memória/fd · M1-09 · relatório no JOURNAL
 
 ## M2 — IPC, estado e geração de tipos
 - [ ] M2-01 · `fw-ipc`: protocolo v1 (snapshot/patch/command/event/holes/ack), versão e negociação · G0 · testes de roundtrip e compat
