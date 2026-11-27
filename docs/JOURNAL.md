@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · padrão Domicile adaptado ao WebKit
+- Analisado `domicile-engine` (`packages/manganese-window-management/src/floating/useFloatDrag.ts`): o Chromium é o compositor, a janela nativa é um elemento DOM, e o arrasto guarda `box` + `from` no `pointerdown`, aplica `box + delta` direto no DOM a cada `pointermove` ouvido no `window` (com `setPointerCapture`), sem roundtrip IPC.
+- Adaptado ao nosso modelo sem trocar WebKit por Chrome: a página `fw://hello` agora faz exatamente isso (caixa/origem fixas, `pointermove` no `window`, `positionFrame` imediato) e envia `start_move` ao compositor, que aplica a mesma caixa direto (`ActiveGrab::immediate`). Grabs interativos não usam mais ack ADR-003; `setGeometry` discreto continua transacional.
+- Corrigido o “quase não arrasta” da Calculadora: como não há moldura DOM para ack, o `pending_geometry` ficava preso após ~4 px. Grabs CSD (`move_request`, faixa do headerbar) agora aplicam direto.
+- Evidência: `--csd-test` → `grab iniciado ... modo=move` e `grab encerrado` sem ack pendente; `scripts/check.sh` verde.
+- **Validação visual pendente:** fluidez do `foot` e arrasto livre da Calculadora.
+
 ### 2026-11-27 · @opencode · fallback de arrasto CSD
 - Confirmado com `RUST_LOG=fw_compositor::handlers::xdg_shell=debug`: o GNOME Calculator **não emite** `xdg_toplevel.move` ao arrastar o headerbar neste ambiente, então o handler do compositor nunca era chamado.
 - Adicionado fallback: botão esquerdo pressionado nos primeiros 48 px de uma janela CSD arma um candidato; após 4 px de movimento vira `begin_grab(window, None, start)`. Botões/texto abaixo disso continuam normais. Flag `--csd-test` sintetiza o gesto.
