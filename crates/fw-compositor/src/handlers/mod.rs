@@ -2,6 +2,7 @@
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
 mod compositor;
+mod selection;
 mod xdg_shell;
 
 use smithay::{
@@ -16,11 +17,8 @@ use smithay::{
     wayland::{
         output::OutputHandler,
         pointer_constraints::{with_pointer_constraint, PointerConstraintsHandler},
-        selection::data_device::{
-            set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState,
-            ServerDndGrabHandler,
-        },
-        selection::SelectionHandler,
+        selection::data_device::set_data_device_focus,
+        selection::primary_selection::set_primary_focus,
         tablet_manager::TabletSeatHandler,
         xdg_activation::{
             XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
@@ -45,9 +43,10 @@ impl SeatHandler for FwState {
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
-        let dh = &self.display_handle;
+        let dh = self.display_handle.clone();
         let client = focused.and_then(|surface| dh.get_client(surface.id()).ok());
-        set_data_device_focus(dh, seat, client);
+        set_data_device_focus(&dh, seat, client.clone());
+        set_primary_focus(&dh, seat, client);
     }
 }
 
@@ -56,19 +55,6 @@ delegate_seat!(FwState);
 // Exigido pelo `Dispatch<WpCursorShapeDeviceV1, ...>` do Smithay.
 impl TabletSeatHandler for FwState {}
 delegate_cursor_shape!(FwState);
-
-impl SelectionHandler for FwState {
-    type SelectionUserData = ();
-}
-
-impl DataDeviceHandler for FwState {
-    fn data_device_state(&self) -> &DataDeviceState {
-        &self.data_device_state
-    }
-}
-
-impl ClientDndGrabHandler for FwState {}
-impl ServerDndGrabHandler for FwState {}
 
 delegate_data_device!(FwState);
 

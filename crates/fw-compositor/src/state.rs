@@ -25,7 +25,7 @@ use smithay::{
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
         relative_pointer::RelativePointerManagerState,
-        selection::data_device::DataDeviceState,
+        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
         shell::xdg::{decoration::XdgDecorationState, XdgShellState},
         shm::ShmState,
         socket::ListeningSocketSource,
@@ -57,6 +57,7 @@ pub struct FwState {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
+    pub primary_selection_state: PrimarySelectionState,
     pub popups: PopupManager,
     pub seat: Seat<Self>,
     /// Janela do shell host (plano acima dos clientes) quando detectada.
@@ -74,6 +75,8 @@ pub struct FwState {
     pub minimized_windows: Vec<(Window, Point<i32, Logical>)>,
     /// Último serial de input, usado para validar tokens de xdg-activation.
     pub last_input_serial: Option<Serial>,
+    /// Conteúdo oferecido pelo compositor em um server-side drag.
+    pub dnd_payload: String,
     pub tx_serial: u32,
     pub tx_requested_at: Option<Instant>,
     pub tx_acked: bool,
@@ -114,6 +117,7 @@ impl FwState {
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(dh);
+        let primary_selection_state = PrimarySelectionState::new::<Self>(dh);
         let popups = PopupManager::default();
 
         let mut seat: Seat<Self> = seat_state.new_wl_seat(dh, "fw-seat");
@@ -159,6 +163,7 @@ impl FwState {
             output_manager_state,
             seat_state,
             data_device_state,
+            primary_selection_state,
             popups,
             seat,
             shell_window: None,
@@ -169,6 +174,7 @@ impl FwState {
             xdg_resize_acks: 0,
             minimized_windows: Vec::new(),
             last_input_serial: None,
+            dnd_payload: "fast-wayland drag".to_owned(),
             tx_serial: 0,
             tx_requested_at: None,
             tx_acked: false,
