@@ -1,0 +1,15 @@
+[package]
+name = "fw-drm-sys"
+description = "Initialisation FFI isolada (EGL/GLES) para o backend DRM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+smithay = { version = "=0.7.0", default-features = false, features = [
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "renderer_gl",
+] }

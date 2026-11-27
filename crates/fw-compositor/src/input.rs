@@ -18,13 +18,14 @@ use smithay::{
 
 use crate::FwState;
 
-/// evdev `KEY_F2` — movimento programático de demonstração do Spike S1.
-const KEY_MOVE: u32 = 60;
+/// Keycodes do Smithay são evdev + 8 (ver `smithay::backend::input::Keycode`).
+/// evdev `KEY_F2` = 60 → 68.
+const KEY_MOVE: u32 = 68;
 
-const KEY_ESC: u32 = 1;
-const KEY_CTRL: [u32; 2] = [29, 97];
-const KEY_ALT: [u32; 2] = [56, 100];
-const KEY_SHIFT: [u32; 2] = [42, 54];
+const KEY_ESC: u32 = 9;
+const KEY_CTRL: [u32; 2] = [37, 105];
+const KEY_ALT: [u32; 2] = [64, 108];
+const KEY_SHIFT: [u32; 2] = [50, 62];
 
 /// `Ctrl+Alt+Shift+Esc` — saída de emergência exigida antes de testar DRM/KMS.
 fn is_emergency_combo(keys: &HashSet<u32>) -> bool {
@@ -199,12 +200,12 @@ mod tests {
     fn emergency_combo_requires_all_modifiers() {
         let mut keys = HashSet::new();
         keys.insert(KEY_ESC);
-        keys.insert(29);
-        keys.insert(56);
+        keys.insert(37); // KEY_LEFTCTRL + 8
+        keys.insert(64); // KEY_LEFTALT + 8
         assert!(!is_emergency_combo(&keys)); // falta Shift
-        keys.insert(42);
+        keys.insert(50); // KEY_LEFTSHIFT + 8
         assert!(is_emergency_combo(&keys));
-        keys.remove(&56);
+        keys.remove(&64);
         assert!(!is_emergency_combo(&keys)); // falta Alt
     }
 }

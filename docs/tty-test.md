@@ -2,7 +2,19 @@
 
 **Situação:** existe apenas esta máquina. O AGENTS.md exige, antes de DRM/KMS, ou SSH de outra máquina **ou** `Ctrl+Alt+Shift+Esc` + watchdog ativos. Segue o segundo caminho, com troca de VT como saída extra do kernel.
 
-> **Status (2026-11-26):** watchdog e atalho já implementados e validados na sessão aninhada. O backend DRM/KMS ainda está em implementação — **não** execute o compositor em TTY até a tarefa M0-08 ser concluída.
+> **Status (2026-11-26):** watchdog e atalho validados; backend DRM/KMS mínimo compilado (cor sólida + libinput). A execução em TTY ainda depende de `seatd` e permissões de seat — veja abaixo.
+
+## Pré-requisitos do sistema (executar uma vez, com sudo nesta máquina)
+
+```bash
+sudo apt-get install -y seatd libseat-dev libinput-dev
+sudo usermod -aG seat,input "$USER"
+sudo systemctl enable --now seatd
+# faça logout/login (ou reboot) para o novo grupo entrar em vigor
+groups   # deve listar "seat" e "input"
+```
+
+`libseat-dev` e `libinput-dev` já vieram com o bootstrap; `seatd` foi acrescentado ao `scripts/bootstrap-trixie.sh`. Sem `seatd`/grupo `seat`, `LibSeatSession::new` falha com `FailedToOpenDevice` — foi o que aconteceu no teste aninhado (modo `--drm` fora do TTY).
 
 ## Pré-requisitos já atendidos
 
@@ -20,9 +32,9 @@
    ```
 3. Inicie com watchdog curto na primeira vez (120 s é suficiente para um smoke test):
    ```bash
-   RUST_LOG=info ./target/debug/fw-compositor --watchdog-seconds=120
+   RUST_LOG=info ./target/debug/fw-compositor --drm --watchdog-seconds=120
    ```
-   Use `--watchdog-seconds=600` para um teste mais longo. Nunca omita o watchdog em TTY.
+   `--drm` seleciona o backend DRM/KMS (sem `--drm`, o compositor usa winit e exige X/Wayland). Use `--watchdog-seconds=600` para um teste mais longo. Nunca omita o watchdog em TTY.
 4. Verifique na tela: cor de fundo desenhada, cliente xdg aberto, mouse e teclado respondendo.
 5. Saia pelo atalho: `Ctrl+Alt+Shift+Esc`. Você deve voltar ao prompt do TTY e o comando deve terminar com código 0 (`echo $?`).
 6. Teste o watchdog: repita com `--watchdog-seconds=10` e não toque em nada — deve encerrar sozinho com código 70.

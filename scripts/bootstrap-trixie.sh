@@ -44,6 +44,7 @@ PACKAGES=(
   libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev
   libdrm-dev libgbm-dev libinput-dev libseat-dev libxkbcommon-dev libudev-dev
   libwayland-dev libdbus-1-dev libpam0g-dev libsystemd-dev
+  seatd libseat-dev libinput-dev
   mesa-utils weston foot
 )
 

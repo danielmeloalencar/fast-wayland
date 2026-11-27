@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/fw-cli",
     "crates/fw-compositor",
+    "crates/fw-drm-sys",
     "crates/fw-shell-host",
 ]
 

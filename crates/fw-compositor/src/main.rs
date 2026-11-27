@@ -2,6 +2,7 @@
 //! Uso: `cargo run -p fw-compositor -- [cliente1] [cliente2]`
 //! Por padrão abre `gnome-terminal` e `gnome-calculator`. Tecla F2 move a primeira janela.
 
+mod drm;
 mod handlers;
 mod input;
 mod state;
@@ -57,8 +58,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         display_handle,
         display,
     };
-    winit::init_winit(&mut event_loop, &mut data)?;
-
     let mut clients: Vec<String> = std::env::args().skip(1).collect();
     let mut watchdog_seconds = 300u64;
     if let Some(index) = clients
@@ -67,6 +66,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let arg = clients.remove(index);
         watchdog_seconds = arg["--watchdog-seconds=".len()..].parse().unwrap_or(300);
+    }
+
+    let mut use_drm = false;
+    if let Some(index) = clients.iter().position(|arg| arg == "--drm") {
+        clients.remove(index);
+        use_drm = true;
     }
 
     let mut selftest = false;
@@ -83,10 +88,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    if clients.is_empty() {
+    if use_drm {
+        drm::init_drm(&mut event_loop)?;
+    } else {
+        winit::init_winit(&mut event_loop, &mut data)?;
+    }
+
+    if !use_drm && clients.is_empty() {
         spawn_client("gnome-terminal", None);
         spawn_client("gnome-calculator", None);
-    } else {
+    } else if !use_drm {
         for client in clients {
             let extra = if client.ends_with("fw-shell-host") {
                 Some(SHELL_REGIONS_ARG)

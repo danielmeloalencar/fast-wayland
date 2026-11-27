@@ -16,6 +16,13 @@ smithay = { version = "=0.7.0", default-features = false, features = [
     "backend_winit",
     "wayland_frontend",
     "desktop",
+    "backend_session_libseat",
+    "backend_udev",
+    "backend_drm",
+    "backend_gbm",
+    "backend_libinput",
+    "renderer_gl",
 ] }
+fw-drm-sys = { path = "../fw-drm-sys" }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
