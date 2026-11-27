@@ -36,6 +36,8 @@ awk -F ' · ' '
   if (phase == "W11") phase = "M7-W"
   ids[++ntasks] = id
   mark[id] = substr(state, 1, 1)
+  # Itens cancelados pelo usuário não contam como pendentes para o gate da fase.
+  if (state ~ /^item-cancelado/) mark[id] = "x"
   state_full[id] = state
   phase_of[id] = phase
   deps_of[id] = fields[3]
@@ -140,12 +142,20 @@ for g in "${GATES[@]}"; do
   fi
 done
 
-next_task="nenhuma na fase atual (fase bloqueada; ver ROADMAP)"
-for t in "${TASKS[@]}"; do
-  if [ "${PHASE[$t]}" = "$current_phase_id" ] && [ "${MARK[$t]}" = " " ] && deps_done "$t"; then
-    next_task="$t"
-    break
-  fi
+next_task="nenhuma tarefa elegível"
+# Primeiro procura na fase atual; se ela não tiver tarefas elegíveis, procura
+# em qualquer fase (o protocolo do AGENTS.md não restringe à fase atual).
+for scope in current all; do
+  for t in "${TASKS[@]}"; do
+    [ "${MARK[$t]}" = " " ] || continue
+    if [ "$scope" = current ] && [ "${PHASE[$t]}" != "$current_phase_id" ]; then
+      continue
+    fi
+    if deps_done "$t"; then
+      next_task="$t"
+      break 2
+    fi
+  done
 done
 
 in_progress=()
