@@ -25,7 +25,7 @@ use smithay::{
             DisplayHandle, Resource,
         },
     },
-    utils::{Logical, Point, Serial, SERIAL_COUNTER},
+    utils::{Logical, Point, Serial, Size, SERIAL_COUNTER},
     wayland::{
         compositor::{with_states, CompositorClientState, CompositorState, SurfaceAttributes},
         cursor_shape::CursorShapeManagerState,
@@ -145,6 +145,15 @@ pub struct FwState {
     pub shared: BTreeMap<String, serde_json::Value>,
     /// Arrasto interativo em curso (M5-02).
     pub grab: Option<ActiveGrab>,
+    /// Geometria salva antes de maximize/fullscreen (M5-03).
+    pub saved_geometry: HashMap<String, SavedGeometry>,
+}
+
+/// Geometria pré-estado, usada para restaurar a janela (M5-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedGeometry {
+    pub location: Point<i32, Logical>,
+    pub size: Size<i32, Logical>,
 }
 
 /// Estado de um grab iniciado por `startMove`/`startResize`.
@@ -308,6 +317,7 @@ impl FwState {
             persisted: persisted.persisted,
             shared: persisted.shared,
             grab: None,
+            saved_geometry: HashMap::new(),
         })
     }
 
@@ -990,6 +1000,46 @@ impl FwState {
         // Publica a nova geometria no modelo para o shell (a moldura DOM já
         // foi movida pelo JS; o patch confirma a posição efetiva do cliente).
         self.sync_model();
+    }
+
+    /// Guarda a geometria atual antes de maximizar/fullscreen (M5-03).
+    pub fn save_geometry(&mut self, window: &Window) {
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let id = Self::surface_id(toplevel.wl_surface());
+        if self.saved_geometry.contains_key(&id) {
+            return;
+        }
+        if let Some(geometry) = self.space.element_geometry(window) {
+            self.saved_geometry.insert(
+                id,
+                SavedGeometry {
+                    location: geometry.loc,
+                    size: geometry.size,
+                },
+            );
+            tracing::info!("geometria salva para restauração: {geometry:?}");
+        }
+    }
+
+    /// Restaura posição e tamanho ao sair de maximize/fullscreen (M5-03).
+    pub fn restore_geometry(&mut self, window: &Window) {
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let id = Self::surface_id(toplevel.wl_surface());
+        let Some(saved) = self.saved_geometry.remove(&id) else {
+            return;
+        };
+        self.space.map_element(window.clone(), saved.location, true);
+        toplevel.with_pending_state(|state| {
+            state.size = Some(saved.size);
+            state.bounds = Some(saved.size);
+        });
+        toplevel.send_configure();
+        tracing::info!("geometria restaurada: {:?}", saved.size);
+        self.invalidate();
     }
 
     /// Inicia um grab de mover/redimensionar (M5-02).

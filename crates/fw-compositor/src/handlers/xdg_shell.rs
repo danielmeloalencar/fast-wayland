@@ -291,6 +291,19 @@ impl FwState {
             .next()
             .and_then(|output| self.space.output_geometry(output))
             .map(|geometry| geometry.size);
+        let window = self.window_for_toplevel(surface);
+        let id = Self::surface_id(surface.wl_surface());
+        let had_saved = self.saved_geometry.contains_key(&id);
+        if enabled {
+            if let Some(window) = &window {
+                self.save_geometry(window);
+                self.space.map_element(window.clone(), (0, 0), false);
+            }
+        } else if had_saved {
+            if let Some(window) = &window {
+                self.restore_geometry(window);
+            }
+        }
         surface.with_pending_state(|state| {
             if enabled {
                 state.states.set(ToplevelState::Maximized);
@@ -299,17 +312,14 @@ impl FwState {
                 state.bounds = size;
             } else {
                 state.states.unset(ToplevelState::Maximized);
-                state.size = None;
-                state.bounds = None;
+                if !had_saved {
+                    state.size = None;
+                    state.bounds = None;
+                }
             }
         });
         surface.send_configure();
-        if enabled {
-            if let Some(window) = self.window_for_toplevel(surface) {
-                self.space.map_element(window, (0, 0), false);
-            }
-        }
-        tracing::info!("xdg maximize={enabled}");
+        tracing::info!("xdg maximize={enabled} (restaurado={had_saved})");
     }
 
     pub(crate) fn apply_fullscreen(
@@ -324,6 +334,18 @@ impl FwState {
             .next()
             .and_then(|output| self.space.output_geometry(output))
             .map(|geometry| geometry.size);
+        let window = self.window_for_toplevel(surface);
+        let id = Self::surface_id(surface.wl_surface());
+        let had_saved = self.saved_geometry.contains_key(&id);
+        if enabled {
+            if let Some(window) = &window {
+                self.save_geometry(window);
+            }
+        } else if had_saved {
+            if let Some(window) = &window {
+                self.restore_geometry(window);
+            }
+        }
         surface.with_pending_state(|state| {
             if enabled {
                 state.states.set(ToplevelState::Fullscreen);
@@ -335,12 +357,14 @@ impl FwState {
                 }
             } else {
                 state.states.unset(ToplevelState::Fullscreen);
-                state.size = None;
+                if !had_saved {
+                    state.size = None;
+                }
                 state.fullscreen_output = None;
             }
         });
         surface.send_configure();
-        tracing::info!("xdg fullscreen={enabled}");
+        tracing::info!("xdg fullscreen={enabled} (restaurado={had_saved})");
     }
 
     fn unconstrain_popup(&self, popup: &PopupSurface) {
