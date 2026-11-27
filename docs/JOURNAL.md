@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-02
+- Entregue: `scripts/status.sh` (gera `docs/STATUS.md` a partir de `docs/ROADMAP.md`) e `scripts/hw-test.sh` (inventário de testes de hardware, sem execução automática).
+- Decisão: STATUS só é gerado a partir do ROADMAP; a sugestão de próxima tarefa fica restrita à fase atual para não pular marcos quando a fase está bloqueada. `FW_ROADMAP`/`FW_STATUS` permitem testar a geração com cópias.
+- Evidência: teste com ROADMAP modificado refletiu `[x]`, `[~ ...]` e `[! motivo]` corretamente; `bash -n` nos scripts e `bash scripts/check.sh` → `All checks passed ✓`; `bash scripts/hw-test.sh` listou 10 testes com pré-requisitos de segurança (SSH/atalho/watchdog para TTY).
+- Pendente: M0-03 (bootstrap Debian trixie e registro de hardware/versões reais).
+
 ### 2026-11-26 · @antigravity · M0-01
 - Entregue: workspace Cargo (`fw-compositor` com lib+bin e tracing), workspace pnpm (`@fast-wayland/core` com teste `node:test`), `scripts/check.sh`, `.editorconfig`, README, licença GPLv3 integral e docs movidas para `docs/` (`spec/north-star.md` preservado).
 - Descoberto: `tsc --noEmit` falhava sem `@types/node` (TS2307 em `node:test`/`node:assert`); lockfile pnpm precisou ser atualizado. `tsconfig.tsbuildinfo` é artefato gerado e foi ignorado.
