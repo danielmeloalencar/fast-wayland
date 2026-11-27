@@ -5,10 +5,7 @@ use std::time::Duration;
 
 use smithay::{
     backend::{
-        renderer::{
-            damage::OutputDamageTracker, element::surface::WaylandSurfaceRenderElement,
-            gles::GlesRenderer,
-        },
+        renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
         winit::{self, WinitEvent},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
@@ -16,7 +13,7 @@ use smithay::{
     utils::{Rectangle, Transform},
 };
 
-use crate::{outputs, CalloopData, FwState};
+use crate::{cursor, outputs, CalloopData, FwState};
 
 // Estrutura espelha `smallvil/src/winit.rs` (v0.7.0); manter o callback inteiro
 // aqui evita espalhar a lógica de redraw do spike entre vários helpers.
@@ -102,14 +99,29 @@ pub fn init_winit(
                     state.apply_pending_geometry();
                     let size = backend.window_size();
                     let damage = Rectangle::from_size(size);
+                    let pointer = state
+                        .seat
+                        .get_pointer()
+                        .map(|pointer| pointer.current_location())
+                        .unwrap_or_default();
+                    let output_geometry = state.space.output_geometry(&output).unwrap_or_default();
+                    let scale = output.current_scale().fractional_scale();
 
                     {
                         let bound = backend.bind();
                         match bound {
                             Ok((renderer, mut framebuffer)) => {
+                                let elements = cursor::cursor_elements(
+                                    renderer,
+                                    &mut state.cursor_theme,
+                                    &state.cursor_image,
+                                    pointer,
+                                    output_geometry,
+                                    scale,
+                                );
                                 if let Err(err) = smithay::desktop::space::render_output::<
                                     _,
-                                    WaylandSurfaceRenderElement<GlesRenderer>,
+                                    cursor::CursorRenderElement<GlesRenderer>,
                                     _,
                                     _,
                                 >(
@@ -119,12 +131,17 @@ pub fn init_winit(
                                     1.0,
                                     0,
                                     [&state.space],
-                                    &[],
+                                    &elements,
                                     &mut damage_tracker,
                                     [0.1, 0.1, 0.1, 1.0],
                                 ) {
                                     tracing::error!("render_output falhou: {err}");
                                 }
+                                cursor::send_frames(
+                                    &state.cursor_image,
+                                    &output,
+                                    state.start_time.elapsed(),
+                                );
                             }
                             Err(err) => tracing::error!("bind falhou: {err}"),
                         }

@@ -3,6 +3,7 @@
 //! Por padrão abre `gnome-terminal` e `gnome-calculator`. Tecla F2 move a primeira janela.
 
 mod config;
+mod cursor;
 mod drm;
 mod handlers;
 mod input;
@@ -52,7 +53,9 @@ fn usage() {
     println!("  --holes-test      executa hit-test programático após 2 s");
     println!("  --geometry-test   10 ciclos setGeometry/ack com medição de latência");
     println!();
-    println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_XKB_LAYOUT, FW_OUTPUT_SCALE");
+    println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
+    println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
+    println!("          FW_CURSOR_THEME=Adwaita, FW_CURSOR_SIZE=24");
 }
 
 fn spawn_client(command: &str, extra: Option<&str>) {

@@ -16,10 +16,7 @@ use smithay::{
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface},
         egl::EGLDisplay,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
-        renderer::{
-            damage::OutputDamageTracker, element::surface::WaylandSurfaceRenderElement,
-            gles::GlesRenderer, Bind,
-        },
+        renderer::{damage::OutputDamageTracker, gles::GlesRenderer, Bind},
         session::{libseat::LibSeatSession, Event as SessionEvent, Session},
         udev::{all_gpus, primary_gpu, UdevBackend, UdevEvent},
     },
@@ -37,6 +34,7 @@ use smithay::{
 };
 
 use crate::{
+    cursor,
     outputs::{self, ConnectorInfo, LogicalOutput, OutputChange, ScaleConfig},
     CalloopData, FwState,
 };
@@ -92,17 +90,48 @@ fn draw_output(
     let result = {
         let renderer = &mut runtime.renderer;
         let mut framebuffer = renderer.bind(&mut dmabuf)?;
-        smithay::desktop::space::render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
+        let pointer = data
+            .state
+            .seat
+            .get_pointer()
+            .map(|pointer| pointer.current_location())
+            .unwrap_or_default();
+        let geometry = data
+            .state
+            .space
+            .output_geometry(&out.output)
+            .unwrap_or_default();
+        let scale = out.output.current_scale().fractional_scale();
+        let elements = cursor::cursor_elements(
+            renderer,
+            &mut data.state.cursor_theme,
+            &data.state.cursor_image,
+            pointer,
+            geometry,
+            scale,
+        );
+        let result = smithay::desktop::space::render_output::<
+            _,
+            cursor::CursorRenderElement<GlesRenderer>,
+            _,
+            _,
+        >(
             &out.output,
             renderer,
             &mut framebuffer,
             1.0,
             usize::from(age),
             [&data.state.space],
-            &[],
+            &elements,
             &mut out.tracker,
             [0.10, 0.16, 0.24, 1.0],
-        )?
+        )?;
+        cursor::send_frames(
+            &data.state.cursor_image,
+            &out.output,
+            data.state.start_time.elapsed(),
+        );
+        result
     };
     out.surface
         .queue_buffer(Some(result.sync.clone()), result.damage.cloned(), ())?;
