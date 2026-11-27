@@ -231,25 +231,47 @@ impl FwState {
         }
     }
 
-    /// Foco programático (usado pelo auto-teste do spike; em produção vem do clique/JS).
-    pub fn focus_first_window(&mut self) {
-        let Some(window) = self.first_client() else {
-            tracing::warn!("focus_first_window: nenhuma janela mapeada");
-            return;
-        };
-        self.space.raise_element(&window, true);
-        let serial = SERIAL_COUNTER.next_serial();
-        if let Some(keyboard) = self.seat.get_keyboard() {
-            if let Some(toplevel) = window.toplevel() {
-                keyboard.set_focus(self, Some(toplevel.wl_surface().clone()), serial);
-                tracing::info!("foco programático aplicado (serial {serial:?})");
-            }
+    /// Política de foco/z-order: eleva a janela, marca como ativa e transfere o
+    /// foco de teclado. Usada por clique, por janela nova e por xdg-activation.
+    pub fn focus_window(&mut self, window: &Window, serial: Serial) {
+        self.space.raise_element(window, true);
+        for mapped in self.space.elements() {
+            mapped.set_activated(mapped == window);
+        }
+        if let (Some(keyboard), Some(toplevel)) = (self.seat.get_keyboard(), window.toplevel()) {
+            keyboard.set_focus(self, Some(toplevel.wl_surface().clone()), serial);
+            tracing::info!(
+                "foco aplicado em {:?} (serial {serial:?})",
+                toplevel.wl_surface()
+            );
         }
         for mapped in self.space.elements() {
             if let Some(toplevel) = mapped.toplevel() {
                 toplevel.send_pending_configure();
             }
         }
+    }
+
+    /// Remove o foco de teclado e desativa todas as janelas.
+    pub fn clear_focus(&mut self, serial: Serial) {
+        for window in self.space.elements() {
+            window.set_activated(false);
+            if let Some(toplevel) = window.toplevel() {
+                toplevel.send_pending_configure();
+            }
+        }
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            keyboard.set_focus(self, Option::<WlSurface>::None, serial);
+        }
+    }
+
+    /// Foco programático (usado pelo auto-teste; produção usa clique/ativação).
+    pub fn focus_first_window(&mut self) {
+        let Some(window) = self.first_client() else {
+            tracing::warn!("focus_first_window: nenhuma janela mapeada");
+            return;
+        };
+        self.focus_window(&window, SERIAL_COUNTER.next_serial());
     }
 
     /// Movimento programático (autoridade Rust): a UI pede um delta, o compositor aplica.

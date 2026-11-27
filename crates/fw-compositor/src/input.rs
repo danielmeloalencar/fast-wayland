@@ -12,7 +12,6 @@ use smithay::{
         keyboard::FilterResult,
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
     },
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::SERIAL_COUNTER,
 };
 
@@ -109,31 +108,9 @@ impl FwState {
                             .element_under(pointer.current_location())
                             .map(|(window, location)| (window.clone(), location))
                     }) {
-                        self.space.raise_element(&window, true);
-                        if let Some(keyboard) = self.seat.get_keyboard() {
-                            if let Some(toplevel) = window.toplevel() {
-                                keyboard.set_focus(
-                                    self,
-                                    Some(toplevel.wl_surface().clone()),
-                                    serial,
-                                );
-                            }
-                        }
-                        for window in self.space.elements() {
-                            if let Some(toplevel) = window.toplevel() {
-                                toplevel.send_pending_configure();
-                            }
-                        }
+                        self.focus_window(&window, serial);
                     } else {
-                        for window in self.space.elements() {
-                            window.set_activated(false);
-                            if let Some(toplevel) = window.toplevel() {
-                                toplevel.send_pending_configure();
-                            }
-                        }
-                        if let Some(keyboard) = self.seat.get_keyboard() {
-                            keyboard.set_focus(self, Option::<WlSurface>::None, serial);
-                        }
+                        self.clear_focus(serial);
                     }
                 }
 

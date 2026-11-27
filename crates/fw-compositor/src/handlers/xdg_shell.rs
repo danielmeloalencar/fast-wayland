@@ -47,13 +47,17 @@ impl XdgShellHandler for FwState {
         let window = Window::new_wayland_window(surface.clone());
         self.space.map_element(window.clone(), location, false);
         if privileged {
-            self.shell_window = Some(window);
+            self.shell_window = Some(window.clone());
             tracing::info!("xdg_toplevel privilegiado (shell host): {app_id}");
         } else {
             tracing::info!("novo xdg_toplevel mapeado: {app_id:?} em {location:?}");
         }
         // Pelo protocolo o configure inicial deve chegar ANTES do primeiro commit.
         surface.send_configure();
+        if !privileged {
+            // Nova janela sobe no z-order e recebe o foco (política de M1-05).
+            self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
