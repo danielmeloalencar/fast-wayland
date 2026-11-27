@@ -15,6 +15,7 @@ mod ipc;
 mod keybinds;
 mod model;
 mod outputs;
+mod persist;
 mod shell_supervisor;
 mod state;
 mod watchdog;
@@ -247,6 +248,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .map_or(0, serde_json::Map::len)
                 );
                 send_ipc(&data.ipc_out, &Message::Snapshot { state: snapshot });
+                // M2-06: cada output recebe o estado persistido/compartilhado atual.
+                send_ipc(
+                    &data.ipc_out,
+                    &Message::Event {
+                        name: "persisted".to_owned(),
+                        data: serde_json::Value::Object(
+                            data.state.persisted.clone().into_iter().collect(),
+                        ),
+                    },
+                );
+                send_ipc(
+                    &data.ipc_out,
+                    &Message::Event {
+                        name: "shared".to_owned(),
+                        data: serde_json::Value::Object(
+                            data.state.shared.clone().into_iter().collect(),
+                        ),
+                    },
+                );
                 tracing::info!(
                     "IPC: snapshot enviado ao shell ({} conectado(s))",
                     data.ipc_clients

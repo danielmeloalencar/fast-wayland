@@ -56,6 +56,14 @@ pub enum Command {
         height: u32,
         serial: u32,
     },
+    SetPersisted {
+        key: String,
+        value: Value,
+    },
+    SetShared {
+        key: String,
+        value: Value,
+    },
 }
 
 impl Command {
@@ -71,6 +79,8 @@ impl Command {
             Self::Resize { .. } => "resize",
             Self::MoveToWorkspace { .. } => "move_to_workspace",
             Self::SetGeometry { .. } => "set_geometry",
+            Self::SetPersisted { .. } => "set_persisted",
+            Self::SetShared { .. } => "set_shared",
         }
     }
 }
@@ -103,6 +113,10 @@ impl std::error::Error for CommandError {}
 
 fn field<'a>(args: &'a Value, key: &'static str) -> Result<&'a Value, CommandError> {
     args.get(key).ok_or(CommandError::MissingField(key))
+}
+
+fn json_value(args: &Value, key: &'static str) -> Result<Value, CommandError> {
+    Ok(field(args, key)?.clone())
 }
 
 fn string(args: &Value, key: &'static str, max: usize) -> Result<String, CommandError> {
@@ -206,6 +220,14 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
             serial: u32::try_from(integer(args, "serial", 0, i64::from(u32::MAX))?)
                 .map_err(|_| CommandError::InvalidRange("serial"))?,
         }),
+        "set_persisted" | "setPersisted" => Ok(Command::SetPersisted {
+            key: string(args, "key", MAX_ID)?,
+            value: json_value(args, "value")?,
+        }),
+        "set_shared" | "setShared" => Ok(Command::SetShared {
+            key: string(args, "key", MAX_ID)?,
+            value: json_value(args, "value")?,
+        }),
         other => Err(CommandError::UnknownCommand(other.to_owned())),
     }
 }
@@ -242,6 +264,17 @@ impl FwState {
     pub fn dispatch_command(&mut self, name: &str, args: &Value) -> Result<Value, CommandError> {
         let command = parse_command(name, args)?;
         tracing::debug!("comando {} recebido", command.name());
+        // Estado persistido não depende de janela: tratado antes da lookup.
+        if let Command::SetPersisted { key, value } = &command {
+            self.set_persisted(key, value)
+                .map_err(|_| CommandError::InvalidRange("persisted"))?;
+            return Ok(json!({"persisted": key}));
+        }
+        if let Command::SetShared { key, value } = &command {
+            self.set_shared(key, value)
+                .map_err(|_| CommandError::InvalidRange("shared"))?;
+            return Ok(json!({"shared": key}));
+        }
         let id = match &command {
             Command::Focus { id }
             | Command::Close { id }
@@ -252,6 +285,7 @@ impl FwState {
             | Command::Resize { id, .. }
             | Command::MoveToWorkspace { id, .. }
             | Command::SetGeometry { id, .. } => id.clone(),
+            Command::SetPersisted { key, .. } | Command::SetShared { key, .. } => key.clone(),
         };
         let window = self
             .window_by_id(&id)
@@ -348,6 +382,8 @@ impl FwState {
                 let _ = height;
                 Ok(json!({"geometry_pending": serial, "x": x, "y": y}))
             }
+            // Já tratados no início de `dispatch_command` (não dependem de janela).
+            Command::SetPersisted { .. } | Command::SetShared { .. } => Ok(json!({})),
         }
     }
 
@@ -537,6 +573,28 @@ mod tests {
             }
             .name(),
             "set_geometry"
+        );
+    }
+
+    #[test]
+    fn parses_persisted_and_shared_commands() {
+        assert_eq!(
+            parse_command("set_persisted", &json!({"key": "theme", "value": "dark"})),
+            Ok(Command::SetPersisted {
+                key: "theme".into(),
+                value: json!("dark")
+            })
+        );
+        assert_eq!(
+            parse_command("setShared", &json!({"key": "dnd", "value": true})),
+            Ok(Command::SetShared {
+                key: "dnd".into(),
+                value: json!(true)
+            })
+        );
+        assert_eq!(
+            parse_command("set_persisted", &json!({"value": 1})),
+            Err(CommandError::MissingField("key"))
         );
     }
 }

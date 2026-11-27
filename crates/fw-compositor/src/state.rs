@@ -2,7 +2,7 @@
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     ffi::OsString,
     sync::Arc,
     time::Instant,
@@ -140,6 +140,9 @@ pub struct FwState {
     pub shell_regions: Vec<fw_ipc::Region>,
     /// Última mensagem IPC do shell (heartbeat para o supervisor M3-02).
     pub last_ipc_activity: Option<Instant>,
+    /// Estado persistido/compartilhado, carregado do disco (M2-06).
+    pub persisted: BTreeMap<String, serde_json::Value>,
+    pub shared: BTreeMap<String, serde_json::Value>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -222,6 +225,12 @@ impl FwState {
         if let Err(err) = keybindings.install_defaults() {
             tracing::error!("falha ao instalar keybinds padrão: {err}");
         }
+        let persisted = crate::persist::load_from(&crate::persist::state_path());
+        tracing::info!(
+            "estado persistido carregado: {} chave(s) persisted, {} shared",
+            persisted.persisted.len(),
+            persisted.shared.len()
+        );
 
         Ok(Self {
             config,
@@ -285,6 +294,8 @@ impl FwState {
             pending_events: Vec::new(),
             shell_regions: Vec::new(),
             last_ipc_activity: None,
+            persisted: persisted.persisted,
+            shared: persisted.shared,
         })
     }
 
@@ -967,6 +978,58 @@ impl FwState {
         // Publica a nova geometria no modelo para o shell (a moldura DOM já
         // foi movida pelo JS; o patch confirma a posição efetiva do cliente).
         self.sync_model();
+    }
+
+    /// Enfileira um evento IPC para todos os shells (fila limitada por estabilidade).
+    pub fn queue_event(&mut self, name: &str, data: serde_json::Value) {
+        if self.pending_events.len() >= 64 {
+            self.pending_events.remove(0);
+        }
+        self.pending_events.push(fw_ipc::Message::Event {
+            name: name.to_owned(),
+            data,
+        });
+    }
+
+    /// `usePersistedState`: grava no disco e avisa todos os outputs.
+    pub fn set_persisted(
+        &mut self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), crate::persist::PersistError> {
+        crate::persist::validate_key(key)?;
+        crate::persist::validate_value(value)?;
+        self.persisted.insert(key.to_owned(), value.clone());
+        self.flush_persisted()?;
+        self.queue_event(
+            "persisted",
+            serde_json::json!({ "key": key, "value": value }),
+        );
+        Ok(())
+    }
+
+    /// `useSharedState`: valor compartilhado entre monitores (também persistido).
+    pub fn set_shared(
+        &mut self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), crate::persist::PersistError> {
+        crate::persist::validate_key(key)?;
+        crate::persist::validate_value(value)?;
+        self.shared.insert(key.to_owned(), value.clone());
+        self.flush_persisted()?;
+        self.queue_event("shared", serde_json::json!({ "key": key, "value": value }));
+        Ok(())
+    }
+
+    fn flush_persisted(&self) -> Result<(), crate::persist::PersistError> {
+        crate::persist::save_to(
+            &crate::persist::state_path(),
+            &crate::persist::PersistedState {
+                persisted: self.persisted.clone(),
+                shared: self.shared.clone(),
+            },
+        )
     }
 
     /// Resumo do spike: latência média/máxima de N ciclos request→apply.

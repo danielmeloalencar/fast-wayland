@@ -168,6 +168,7 @@ export function DesktopProvider({ children }: { children: ReactNode }) {
 }
 export const useDesktop = () => useContext(Ctx);
 ```
+> Mecanismo (M2-06/ADR-006): `usePersistedState` envia `set_persisted` e `useSharedState` envia `set_shared`; o compositor grava em `$XDG_STATE_HOME/fast-wayland/state.json` e broadcasta eventos `persisted`/`shared` a todos os outputs. O valor mostrado pela UI vem do evento confirmado, não apenas do `localStorage`.
  
 ## 4. `windows/AppWindow.tsx` — decoração é só React
 ```tsx
