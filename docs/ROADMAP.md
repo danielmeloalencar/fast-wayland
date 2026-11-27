@@ -9,7 +9,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 ---
 ## M0 — Fundações e spikes (decidem os ADRs)
 - [x] M0-01 · Workspace Cargo + pnpm, `rust-toolchain.toml`, `scripts/check.sh`, licenças, `.editorconfig` · — · `scripts/check.sh` roda verde em repo vazio com 1 crate e 1 pacote TS de exemplo
-- [ ] M0-02 · `scripts/status.sh` (gera STATUS.md a partir do ROADMAP) e `scripts/hw-test.sh` · M0-01 · STATUS reflete marcações; hw-test lista testes de hardware
+- [~ @opencode 2026-11-26] M0-02 · `scripts/status.sh` (gera STATUS.md a partir do ROADMAP) e `scripts/hw-test.sh` · M0-01 · STATUS reflete marcações; hw-test lista testes de hardware
 - [ ] M0-03 · `scripts/bootstrap-trixie.sh` + `fw doctor` inicial; registrar hardware e versões reais (WebKitGTK, WPE, Mesa, libinput, Smithay-deps, rustc) · M0-01 · script instala deps num trixie limpo; `docs/adr/ADR-000-ambiente.md` com saída de `apt-cache policy` dos pacotes WebKit
 - [ ] M0-04 · Spike S1: compositor Smithay mínimo (winit) rodando clientes xdg (foot/weston-terminal) com teclado+mouse · M0-03 · 2 clientes abertos, foco, mover via código; nota no JOURNAL
 - [ ] M0-05 · Spike S2: `fw-shell-host` WebKitGTK 6.0 com fundo transparente fullscreen como cliente privilegiado; HTML/CSS com alpha visível sobre um cliente · M0-04 · medir alpha correto, `set_input_region`, FPS, RSS; ADR-001 (rascunho)
