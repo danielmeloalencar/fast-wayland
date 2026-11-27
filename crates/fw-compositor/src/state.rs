@@ -1266,8 +1266,12 @@ impl FwState {
     /// Registra um possível arrasto na faixa superior de uma janela CSD.
     pub fn arm_csd_drag(&mut self, window: &Window, pointer: Point<f64, Logical>) {
         let geometry = self.space.element_geometry(window).unwrap_or_default();
+        let local_x = pointer.x - f64::from(geometry.loc.x);
         let local_y = pointer.y - f64::from(geometry.loc.y);
-        if self.is_csd_window(window) && (0.0..=48.0).contains(&local_y) {
+        // Faixa central do headerbar: bordas ficam livres para os botões
+        // (voltar, min/max/fechar) e menus do cliente CSD.
+        let central = local_x > 80.0 && local_x < f64::from(geometry.size.w) - 140.0;
+        if self.is_csd_window(window) && (0.0..=48.0).contains(&local_y) && central {
             self.csd_drag_candidate = Some((window.clone(), pointer));
         }
     }

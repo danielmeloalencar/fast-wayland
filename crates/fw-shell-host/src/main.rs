@@ -147,17 +147,13 @@ const HTML: &str = r#"<!doctype html>
   let lastMaximized = false;
   function positionFrame(g, maximized = lastMaximized) {
     const frame = $('frame');
-    frame.style.left = g.x + 'px';
-    if (maximized) {
-      // Maximizado: a janela ocupa o output; a barra fica dentro do topo.
-      frame.style.top = g.y + 'px';
-      frame.style.height = g.height + 'px';
-    } else {
-      // Normal: barra ACIMA do cliente, sem cobrir conteúdo.
-      frame.style.top = (g.y - BAR_HEIGHT) + 'px';
-      frame.style.height = (g.height + BAR_HEIGHT) + 'px';
-    }
+    const top = maximized ? g.y : g.y - BAR_HEIGHT;
+    // transform evita reflow a cada pointermove (mesma ideia do Domicile).
+    frame.style.left = '0px';
+    frame.style.top = '0px';
+    frame.style.transform = 'translate(' + g.x + 'px,' + top + 'px)';
     frame.style.width = g.width + 'px';
+    frame.style.height = (maximized ? g.height : g.height + BAR_HEIGHT) + 'px';
     sendHoles();
   }
 
@@ -194,6 +190,11 @@ const HTML: &str = r#"<!doctype html>
     }
     if (message.type === 'event' && message.name === 'keybind') {
       $('event').textContent = 'atalho: n=' + (message.data && message.data.n !== undefined ? message.data.n : '?');
+    }
+    if (message.type === 'event' && message.name === 'window:grab'
+        && message.data && message.data.id === frameId && message.data.geometry) {
+      // Correção autoritativa: o compositor manda a geometria real aplicada.
+      positionFrame(message.data.geometry);
     }
   });
 
@@ -407,7 +408,7 @@ fn build_window(
     let probe_frame = webview.clone();
     glib::timeout_add_local_once(Duration::from_secs(4), move || {
         probe_frame.evaluate_javascript(
-            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|dom=' + document.getElementById('frame').style.left + '|geo=' + (state.windows[frameId] ? state.windows[frameId].geometry.x : '-') + '|tx=' + (window.__fwLastTx || '-')",
+            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|dom=' + document.getElementById('frame').style.transform + '|geo=' + (state.windows[frameId] ? state.windows[frameId].geometry.x : '-') + '|tx=' + (window.__fwLastTx || '-')",
             None,
             None,
             None::<&gtk4::gio::Cancellable>,
