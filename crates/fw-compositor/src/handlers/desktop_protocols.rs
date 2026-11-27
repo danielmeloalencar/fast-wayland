@@ -232,7 +232,7 @@ impl IdleNotifierState {
         let Some(data) = notification.data::<IdleNotificationUserData>() else {
             return;
         };
-        if let Some(token) = data.timer_token.lock().unwrap().take() {
+        if let Some(token) = take_timer_token(data) {
             self.loop_handle.remove(token);
         }
         if !data.ignore_inhibitor && self.inhibited {
@@ -252,13 +252,31 @@ impl IdleNotifierState {
                         ud.is_idle.store(true, Ordering::Release);
                         tracing::debug!("ext-idle-notify: idled");
                     }
-                    *ud.timer_token.lock().unwrap() = None;
+                    set_timer_token(ud, None);
                     TimeoutAction::Drop
                 }
             });
         if let Ok(token) = token {
-            *data.timer_token.lock().unwrap() = Some(token);
+            set_timer_token(data, Some(token));
         }
+    }
+}
+
+fn take_timer_token(
+    data: &IdleNotificationUserData,
+) -> Option<smithay::reexports::calloop::RegistrationToken> {
+    data.timer_token
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+}
+
+fn set_timer_token(
+    data: &IdleNotificationUserData,
+    token: Option<smithay::reexports::calloop::RegistrationToken>,
+) {
+    if let Ok(mut guard) = data.timer_token.lock() {
+        *guard = token;
     }
 }
 
