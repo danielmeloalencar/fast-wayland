@@ -2,6 +2,7 @@
 //! Uso: `cargo run -p fw-compositor -- [cliente1] [cliente2]`
 //! Por padrão abre `gnome-terminal` e `gnome-calculator`. Tecla F2 move a primeira janela.
 
+mod apps;
 mod commands;
 mod config;
 mod crash;
@@ -270,6 +271,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ),
                     },
                 );
+                match serde_json::to_value(&data.state.app_index) {
+                    Ok(apps) => send_ipc(
+                        &data.ipc_out,
+                        &Message::Event {
+                            name: "apps".to_owned(),
+                            data: apps,
+                        },
+                    ),
+                    Err(err) => tracing::warn!("falha ao serializar índice de apps: {err}"),
+                }
                 tracing::info!(
                     "IPC: snapshot enviado ao shell ({} conectado(s))",
                     data.ipc_clients

@@ -160,6 +160,8 @@ pub struct FwState {
     pub keyboard_capture: bool,
     /// Janela focada antes da captura, restaurada ao liberar.
     pub focus_before_capture: Option<Window>,
+    /// Índice de aplicativos `.desktop` (M6-01).
+    pub app_index: Vec<crate::apps::AppEntry>,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -336,6 +338,7 @@ impl FwState {
             permissions: crate::permissions::PermissionSet::default(),
             keyboard_capture: false,
             focus_before_capture: None,
+            app_index: crate::apps::load_index(),
         })
     }
 

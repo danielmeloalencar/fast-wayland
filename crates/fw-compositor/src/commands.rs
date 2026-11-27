@@ -90,6 +90,10 @@ pub enum Command {
     SetKeyboardCapture {
         enabled: bool,
     },
+    SearchApps {
+        query: String,
+        limit: usize,
+    },
 }
 
 impl Command {
@@ -114,6 +118,7 @@ impl Command {
             Self::CycleFocus { .. } => "cycle_focus",
             Self::SetPermissions { .. } => "set_permissions",
             Self::SetKeyboardCapture { .. } => "set_keyboard_capture",
+            Self::SearchApps { .. } => "search_apps",
         }
     }
 }
@@ -306,6 +311,19 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
                 enabled: boolean(args, "enabled")?,
             })
         }
+        "search_apps" | "searchApps" => {
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(8)
+                .clamp(1, 64) as usize;
+            Ok(Command::SearchApps { query, limit })
+        }
         other => Err(CommandError::UnknownCommand(other.to_owned())),
     }
 }
@@ -364,6 +382,10 @@ impl FwState {
             self.set_keyboard_capture(*enabled);
             return Ok(json!({"keyboard_capture": enabled}));
         }
+        if let Command::SearchApps { query, limit } = &command {
+            let found = crate::apps::search(&self.app_index, query, *limit);
+            return Ok(serde_json::to_value(found).unwrap_or_else(|_| json!([])));
+        }
         // Estado persistido não depende de janela: tratado antes da lookup.
         if let Command::SetPersisted { key, value } = &command {
             self.set_persisted(key, value)
@@ -398,7 +420,8 @@ impl FwState {
             Command::SetPersisted { key, .. } | Command::SetShared { key, .. } => key.clone(),
             Command::CycleFocus { .. }
             | Command::SetPermissions { .. }
-            | Command::SetKeyboardCapture { .. } => String::new(),
+            | Command::SetKeyboardCapture { .. }
+            | Command::SearchApps { .. } => String::new(),
         };
         let window = self
             .window_by_id(&id)
@@ -532,7 +555,8 @@ impl FwState {
             | Command::SetShared { .. }
             | Command::CycleFocus { .. }
             | Command::SetPermissions { .. }
-            | Command::SetKeyboardCapture { .. } => Ok(json!({})),
+            | Command::SetKeyboardCapture { .. }
+            | Command::SearchApps { .. } => Ok(json!({})),
         }
     }
 
