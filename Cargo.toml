@@ -4,6 +4,7 @@ members = [
     "crates/fw-cli",
     "crates/fw-compositor",
     "crates/fw-drm-sys",
+    "crates/fw-ipc",
     "crates/fw-shell-host",
 ]
 
