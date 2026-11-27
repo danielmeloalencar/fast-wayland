@@ -2,7 +2,7 @@
 
 - **Fase atual:** M0 — Fundações e spikes
 - **Gate atual:** G0 (arquitetura congelada) — não atingido
-- **Próxima tarefa sugerida:** M0-04
+- **Próxima tarefa sugerida:** M0-05
 - **Em andamento:** nada
 - **Bloqueios:** nenhum
 - **Decisões abertas:** ADR-001 (modelo de processo do WebKit), ADR-003 (sincronização de geometria), ADR-004 (input/holes) — dependem dos spikes M0-04..M0-09

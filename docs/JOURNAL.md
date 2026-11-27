@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-04
+- Entregue: Spike S1 em `fw-compositor` — Smithay 0.7.0 pinado + backend winit, xdg-shell, seat com teclado/ponteiro, render GLES, foco e movimento programáticos (`--selftest`, tecla F2). Código adaptado de `smallvil` v0.7.0 (MIT; `THIRD_PARTY_NOTICES.md`).
+- Descoberto: Smithay `master` exige Rust 1.88/edition 2024; com `resolver.incompatible-rust-versions = "fallback"` o Cargo rebaixou `calloop` 0.14.5→0.14.4 e `wayland-protocols` 0.32.13→0.32.12 para o rustc 1.85.1. O linker do compositor precisa de `libxkbcommon-dev` (já no bootstrap); nesta máquina foi usado symlink temporário em `/tmp`.
+- Evidência: `RUST_LOG=info ... fw-compositor --selftest gnome-calculator gnome-calculator` → 2 clientes xdg mapeados, `foco programático aplicado (serial Serial(3))`, `move_first_window: delta=(40,30)`, EGL/OpenGL ES 3.2 via NVIDIA 550.163.01; `check.sh` verde (com RUSTFLAGS do workaround).
+- Decisão: movimento por arrasto do cliente fica para M5-02; neste spike a autoridade de geometria é o Rust (`FwState::move_first_window`), antecipando ADR-003.
+- Pendente: M0-05 (alpha do WebKitGTK 6.0 sobre cliente).
+
 ### 2026-11-26 · @opencode · M0-03
 - Entregue: `scripts/bootstrap-trixie.sh`, crate `fw-cli` com `fw doctor` (std puro, 3 testes) e `docs/adr/ADR-000-ambiente.md` com `apt-cache policy` real e hardware medido; `ARCHITECTURE.md` §2 e `status.sh` atualizados.
 - Descoberto: WebKitGTK 6.0 é `libwebkitgtk-6.0-4/-dev` (2.52.6 instalado, 2.54.3 em `stable-security`); WPE 2.0 é `libwpewebkit-2.0-1/-dev` 2.48.3; `clippy` no apt chama-se `rust-clippy`; **pnpm não tem pacote Debian** (usar npm).
