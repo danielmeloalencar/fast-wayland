@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · INF-04
+- Entregue: ADR-000 corrigido (driver real 620.70.10, não 550.163.01) com seção de auditoria: `nvidia-smi` (KMD 620.70.10, UMD CUDA 13.5), `/sys/module/nvidia/version`, `/proc/driver/nvidia/version`, `dpkg -l`/`apt-cache policy` (origem: repo CUDA da NVIDIA para Debian 13, módulo aberto via DKMS, resíduos `rc` 550.163.01), `nvidia-drm.modeset=Y`, `glxinfo -B` 4.6.0. `modinfo` e `vulkaninfo` ausentes — registrado. WebKitGTK agora 2.54.3 (upgrade via stable-security).
+- Descoberto: não há divergência userspace/kernel; a versão antiga do ADR vinha de pacotes Debian stable apenas com resíduos de configuração. `fw doctor` agora lê `/sys/module/nvidia/version` (fallback `/proc/driver/nvidia/version`), reporta userspace via `nvidia-smi`/modeset e avisa se divergirem — 2 testes novos em `crates/fw-cli/src/lib.rs`.
+- Evidência: `cargo run -q -p fw-cli -- doctor` → `kernel 620.70.10`, `userspace 620.70.10`, `modeset Y`, sem aviso; `cargo test -p fw-cli` OK; `scripts/check.sh` verde.
+- Próximo: M2-05 (keybinds `Super+1..9` no compositor, inclusive com shell travado). M1-12/ADR-005 continua medindo capacidades reais (GBM/dmabuf/explicit sync) — a versão não presume suporte.
+
 ### 2026-11-27 · @opencode · INF-03
 - Verificado (sem código novo): `docs/spec/north-star.md` está no repositório (531 linhas, 12 blocos `@conformance`, cobrindo Context API, decoração, snap, layouts, taskbar, widgets, overlays, atalhos, permissões e CSS) e `AGENTS.md` manda ler a seção correspondente antes de implementar hook/componente (linha 16). Entrega original no commit `de88525`.
 - Evidência: `wc -l`, `grep -c '@conformance'`, `grep -n north-star AGENTS.md`, `git show --stat de88525`. `scripts/check.sh` segue verde.
