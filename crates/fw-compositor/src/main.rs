@@ -275,9 +275,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     send_ipc(&data.ipc_out, &Message::Holes { output, regions });
                 }
                 Message::Ack { serial } => {
-                    if u64::from(data.state.tx_serial) == serial {
-                        data.state.tx_acked = true;
-                        tracing::info!("IPC: ack da transação {serial} recebido");
+                    if let Ok(serial) = u32::try_from(serial) {
+                        data.state.ack_pending_serial(serial);
+                    } else {
+                        tracing::warn!("IPC: ack com serial fora do intervalo: {serial}");
                     }
                 }
                 other => tracing::debug!("IPC: cliente {id} enviou mensagem ignorada: {other:?}"),
@@ -299,6 +300,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for event in data.state.drain_events() {
                 send_ipc(&data.ipc_out, &event);
             }
+            // Oportunidade de commit do shell: aplica somente se o ack chegou.
+            data.state.apply_pending_geometry();
             TimeoutAction::ToDuration(Duration::from_millis(16))
         })?;
 

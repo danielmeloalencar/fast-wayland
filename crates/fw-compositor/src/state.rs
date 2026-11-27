@@ -926,6 +926,24 @@ impl FwState {
         }
     }
 
+    /// Ack vindo do IPC: só autoriza se o serial casar com a transação pendente.
+    pub fn ack_pending_serial(&mut self, serial: u32) -> bool {
+        let matches = self
+            .pending_geometry
+            .as_ref()
+            .is_some_and(|(_, _, pending)| *pending == serial);
+        if matches {
+            self.tx_acked = true;
+            // O ack pode chegar depois do commit seguinte ao move da moldura;
+            // garante um novo commit para aplicar a geometria pendente.
+            self.invalidate();
+            tracing::info!("ack IPC serial={serial} autorizado");
+        } else {
+            tracing::warn!("ack IPC serial={serial} não corresponde à transação pendente");
+        }
+        matches
+    }
+
     /// Aplicação no commit do plano do shell (redraw): nunca antes do ack.
     pub fn apply_pending_geometry(&mut self) {
         if !self.tx_acked {
@@ -943,6 +961,9 @@ impl FwState {
             self.tx_applied += 1;
             tracing::info!("geometria aplicada serial={serial} em {micros}µs (após ack)");
         }
+        // Publica a nova geometria no modelo para o shell (a moldura DOM já
+        // foi movida pelo JS; o patch confirma a posição efetiva do cliente).
+        self.sync_model();
     }
 
     /// Resumo do spike: latência média/máxima de N ciclos request→apply.

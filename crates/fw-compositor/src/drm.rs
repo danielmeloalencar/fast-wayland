@@ -110,6 +110,8 @@ fn draw_output(
         data.state.frame_skipped();
         return Ok(());
     }
+    // ADR-003: aplicar pendente (após ack) no mesmo commit em que o shell desenha.
+    data.state.apply_pending_geometry();
     let out = runtime
         .outputs
         .iter_mut()

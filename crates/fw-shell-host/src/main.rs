@@ -86,10 +86,44 @@ const HTML: &str = r#"<!doctype html>
         window.__fwLastResult = 'ok ' + JSON.stringify(result);
         return window.fw.command('maximize', { id, enabled: true });
       })
-      .then(() => window.fw.command('move', { id, dx: 12, dy: 8 }))
+      .then(() => { moveFrameBy(12, 8); return new Promise((resolve) => setTimeout(resolve, 250)); })
       .then(() => window.fw.command('maximize', { id, enabled: false }))
       .then(() => { window.__fwLastResult += ' | demo: max/move/restore ok'; })
       .catch((error) => { window.__fwLastResult = 'erro ' + error.message; });
+  }
+
+  function moveFrameBy(dx, dy) {
+    if (!frameId || !state.windows[frameId] || window.__fwGeoPending) return;
+    const g = state.windows[frameId].geometry;
+    const serial = (window.__fwGeoSerial || 0) + 1;
+    window.__fwGeoSerial = serial;
+    window.__fwGeoPending = true;
+    const frame = $('frame');
+    // Moldura DOM primeiro; ack só no próximo frame (ADR-003).
+    frame.style.left = (g.x + dx) + 'px';
+    frame.style.top = (g.y + dy) + 'px';
+    sendHoles();
+    window.fw.command('set_geometry', {
+      id: frameId, x: g.x + dx, y: g.y + dy,
+      width: g.width, height: g.height, serial: serial
+    }).then(() => new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        window.fw.ack(serial);
+        resolve();
+      };
+      requestAnimationFrame(finish);
+      // WebKit pode throttlar rAF em janela oculta; fallback garante o ack.
+      setTimeout(finish, 16);
+    })).then(() => {
+      window.__fwGeoPending = false;
+      window.__fwLastTx = serial;
+    }).catch((error) => {
+      window.__fwGeoPending = false;
+      window.__fwLastResult = 'geo erro: ' + error.message;
+    });
   }
 
   function sendHoles() {
@@ -160,7 +194,7 @@ const HTML: &str = r#"<!doctype html>
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     drag = { x: event.clientX, y: event.clientY };
-    if (dx || dy) window.fw.command('move', { id: frameId, dx, dy });
+    if (dx || dy) moveFrameBy(dx, dy);
   });
   const endDrag = () => { drag = null; };
   $('bar').addEventListener('pointerup', endDrag);
@@ -365,7 +399,7 @@ fn build_window(
     let probe_frame = webview.clone();
     glib::timeout_add_local_once(Duration::from_secs(4), move || {
         probe_frame.evaluate_javascript(
-            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|' + document.getElementById('frame').style.width + '|' + (window.__fwLastResult || '-')",
+            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|dom=' + document.getElementById('frame').style.left + '|geo=' + (state.windows[frameId] ? state.windows[frameId].geometry.x : '-') + '|tx=' + (window.__fwLastTx || '-')",
             None,
             None,
             None::<&gtk4::gio::Cancellable>,
