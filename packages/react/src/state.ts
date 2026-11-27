@@ -120,9 +120,8 @@ export function adaptWindows(state: DesktopState, client: IpcClient): FwWindow[]
         requestAnimationFrame(() => client.ack(serial));
       }
     },
-    // Interações contínuas virão com M5-02 (grab/edge); aqui só a política local.
-    startMove: () => {},
-    startResize: (_edge: Edge) => {},
+    startMove: () => command(client, "start_move", { id: wire.id }),
+    startResize: (edge: Edge) => command(client, "start_resize", { id: wire.id, edge }),
   }));
 }
 

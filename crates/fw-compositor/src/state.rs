@@ -143,6 +143,17 @@ pub struct FwState {
     /// Estado persistido/compartilhado, carregado do disco (M2-06).
     pub persisted: BTreeMap<String, serde_json::Value>,
     pub shared: BTreeMap<String, serde_json::Value>,
+    /// Arrasto interativo em curso (M5-02).
+    pub grab: Option<ActiveGrab>,
+}
+
+/// Estado de um grab iniciado por `startMove`/`startResize`.
+#[derive(Clone)]
+pub struct ActiveGrab {
+    pub window: Window,
+    pub edge: Option<crate::grab::Edge>,
+    pub pointer: Point<f64, Logical>,
+    pub geometry: crate::grab::Rect,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -296,6 +307,7 @@ impl FwState {
             last_ipc_activity: None,
             persisted: persisted.persisted,
             shared: persisted.shared,
+            grab: None,
         })
     }
 
@@ -977,6 +989,121 @@ impl FwState {
         }
         // Publica a nova geometria no modelo para o shell (a moldura DOM já
         // foi movida pelo JS; o patch confirma a posição efetiva do cliente).
+        self.sync_model();
+    }
+
+    /// Inicia um grab de mover/redimensionar (M5-02).
+    pub fn begin_grab(
+        &mut self,
+        window: Window,
+        edge: Option<crate::grab::Edge>,
+        pointer: Point<f64, Logical>,
+    ) {
+        let geometry = self.space.element_geometry(&window).unwrap_or_default();
+        let id = window
+            .toplevel()
+            .map(|toplevel| Self::surface_id(toplevel.wl_surface()))
+            .unwrap_or_default();
+        self.grab = Some(ActiveGrab {
+            window,
+            edge,
+            pointer,
+            geometry: crate::grab::Rect {
+                x: geometry.loc.x,
+                y: geometry.loc.y,
+                width: geometry.size.w,
+                height: geometry.size.h,
+            },
+        });
+        self.queue_event(
+            "window:grab",
+            serde_json::json!({
+                "id": id,
+                "mode": edge.map_or("move", crate::grab::Edge::as_str),
+                "pointer": {"x": pointer.x, "y": pointer.y},
+                "output": self.space.outputs().next().map(|output| output.name().clone()).unwrap_or_default(),
+            }),
+        );
+        tracing::info!(
+            "grab iniciado: {id} modo={}",
+            edge.map_or("move", crate::grab::Edge::as_str)
+        );
+    }
+
+    /// Atualiza a janela sob um grab, recalculando a partir da geometria inicial.
+    // Coordenadas de ponteiro são arredondadas para inteiros lógicos no grab.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn update_grab(&mut self, pointer: Point<f64, Logical>) {
+        let Some(grab) = self.grab.clone() else {
+            return;
+        };
+        let dx = (pointer.x - grab.pointer.x).round() as i32;
+        let dy = (pointer.y - grab.pointer.y).round() as i32;
+        let next = match grab.edge {
+            None => crate::grab::Rect {
+                x: grab.geometry.x + dx,
+                y: grab.geometry.y + dy,
+                width: grab.geometry.width,
+                height: grab.geometry.height,
+            },
+            Some(edge) => crate::grab::resize(grab.geometry, edge, dx, dy, 80),
+        };
+        let id = grab
+            .window
+            .toplevel()
+            .map(|toplevel| Self::surface_id(toplevel.wl_surface()))
+            .unwrap_or_default();
+        if let Some(toplevel) = grab.window.toplevel() {
+            if grab.edge.is_none() {
+                self.space
+                    .map_element(grab.window.clone(), (next.x, next.y), true);
+            } else {
+                let size = (next.width, next.height).into();
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                    state.bounds = Some(size);
+                });
+                let serial = toplevel.send_configure();
+                self.pending_xdg_resize = Some((toplevel.wl_surface().clone(), serial));
+            }
+        }
+        self.invalidate();
+        self.queue_event(
+            "window:grab",
+            serde_json::json!({
+                "id": id,
+                "mode": grab.edge.map_or("move", crate::grab::Edge::as_str),
+                "pointer": {"x": pointer.x, "y": pointer.y},
+                "geometry": {"x": next.x, "y": next.y, "width": next.width, "height": next.height},
+            }),
+        );
+    }
+
+    /// Encerra o grab e publica a geometria final para o JS (snap/check).
+    pub fn end_grab(&mut self) {
+        let Some(grab) = self.grab.take() else {
+            return;
+        };
+        let geometry = self
+            .space
+            .element_geometry(&grab.window)
+            .unwrap_or_default();
+        let id = grab
+            .window
+            .toplevel()
+            .map(|toplevel| Self::surface_id(toplevel.wl_surface()))
+            .unwrap_or_default();
+        self.queue_event(
+            "window:grab-end",
+            serde_json::json!({
+                "id": id,
+                "geometry": {
+                    "x": geometry.loc.x, "y": geometry.loc.y,
+                    "width": geometry.size.w, "height": geometry.size.h
+                },
+            }),
+        );
+        tracing::info!("grab encerrado: {id}");
         self.sync_model();
     }
 

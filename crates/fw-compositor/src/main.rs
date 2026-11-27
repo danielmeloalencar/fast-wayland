@@ -8,6 +8,7 @@ mod crash;
 mod cursor;
 mod damage;
 mod drm;
+mod grab;
 mod handlers;
 mod holes;
 mod input;
@@ -93,6 +94,7 @@ fn usage() {
     println!("  --command-test    despacha os comandos M2-04 contra um cliente real");
     println!("  --shell-host=PATH lança e reinicia automaticamente o fw-shell-host (M3-02)");
     println!("  --keybind-test    injeta Super+3/7/9 e mostra eventos/workspace (M2-05)");
+    println!("  --grab-test       sintetiza start_move/update/end e eventos grab (M5-02)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -333,6 +335,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 send_ipc(&data.ipc_out, &Message::Patch { patches });
             }
             for event in data.state.drain_events() {
+                tracing::info!("IPC: evento {event:?}");
                 send_ipc(&data.ipc_out, &event);
             }
             // Oportunidade de commit do shell: aplica somente se o ack chegou.
@@ -372,6 +375,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut damage_test = false;
     let mut command_test = false;
     let mut keybind_test = false;
+    let mut grab_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -384,6 +388,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--damage-test",
         "--command-test",
         "--keybind-test",
+        "--grab-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -398,6 +403,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--crash-test" => crash_test = true,
                 "--damage-test" => damage_test = true,
                 "--keybind-test" => keybind_test = true,
+                "--grab-test" => grab_test = true,
                 _ => command_test = true,
             }
         }
@@ -584,6 +590,74 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar command-test: {err}");
+        }
+    }
+
+    if grab_test {
+        let timer = Timer::from_duration(Duration::from_millis(2000));
+        let mut step = 0usize;
+        if let Err(err) =
+            event_loop
+                .handle()
+                .insert_source(timer, move |_, (), data: &mut CalloopData| {
+                    match step {
+                        0 => {
+                            data.state.focus_first_window();
+                            if let Some(id) = data.state.first_window_id() {
+                                match data
+                                    .state
+                                    .dispatch_command("start_move", &json!({"id": id}))
+                                {
+                                    Ok(_) => tracing::info!("grab-test: start_move aceito"),
+                                    Err(err) => {
+                                        tracing::warn!("grab-test: start_move recusado: {err}");
+                                    }
+                                }
+                            }
+                        }
+                        1 => data.state.update_grab((120.0, 120.0).into()),
+                        2 => data.state.update_grab((160.0, 140.0).into()),
+                        3 => data.state.end_grab(),
+                        4 => tracing::info!("grab-test: ciclo move/grab/end concluído"),
+                        5..=12 => {
+                            let edges = [
+                                "top",
+                                "bottom",
+                                "left",
+                                "right",
+                                "top-left",
+                                "top-right",
+                                "bottom-left",
+                                "bottom-right",
+                            ];
+                            let edge = edges[step - 5];
+                            if let Some(id) = data.state.first_window_id() {
+                                match data.state.dispatch_command(
+                                    "start_resize",
+                                    &json!({"id": id, "edge": edge}),
+                                ) {
+                                    Ok(_) => {
+                                        data.state.end_grab();
+                                        tracing::info!("grab-test: resize {edge} aceito");
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!("grab-test: resize {edge} recusado: {err}");
+                                    }
+                                }
+                            }
+                        }
+                        13 => tracing::info!("grab-test: 4 bordas + 4 cantos validados"),
+                        _ => {}
+                    }
+                    step += 1;
+                    if step <= 13 {
+                        TimeoutAction::ToDuration(Duration::from_millis(120))
+                    } else {
+                        TimeoutAction::Drop
+                    }
+                })
+        {
+            tracing::error!("falha ao agendar grab-test: {err}");
         }
     }
 

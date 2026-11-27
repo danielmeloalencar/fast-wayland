@@ -2,7 +2,6 @@
 import {
   useEffect,
   useMemo,
-  useRef,
   type ComponentType,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -203,32 +202,17 @@ export interface TitleBarProps {
   children?: ReactNode;
 }
 
-/** Arrasta a janela com `setGeometry` e repassa o duplo clique. */
+/** Inicia o grab de mover no compositor e repassa o duplo clique. */
 export function TitleBar({ className, onDoubleClick, children }: TitleBarProps) {
   const win = useWindow();
-  const drag = useRef<{ x: number; y: number; geometry: Rect } | null>(null);
   return (
     <div
       data-fw-titlebar=""
       className={className}
       onDoubleClick={onDoubleClick}
       onPointerDown={(event) => {
-        if (!win || (event.target as HTMLElement).closest("button")) return;
-        drag.current = { x: event.clientX, y: event.clientY, geometry: win.geometry };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        if (!drag.current || !win) return;
-        const dx = event.clientX - drag.current.x;
-        const dy = event.clientY - drag.current.y;
-        if (!dx && !dy) return;
-        win.setGeometry({ ...drag.current.geometry, x: drag.current.geometry.x + dx, y: drag.current.geometry.y + dy });
-      }}
-      onPointerUp={() => {
-        drag.current = null;
-      }}
-      onPointerCancel={() => {
-        drag.current = null;
+        if ((event.target as HTMLElement).closest("button")) return;
+        win.startMove();
       }}
     >
       {children}

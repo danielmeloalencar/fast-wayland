@@ -64,6 +64,13 @@ pub enum Command {
         key: String,
         value: Value,
     },
+    StartMove {
+        id: String,
+    },
+    StartResize {
+        id: String,
+        edge: String,
+    },
 }
 
 impl Command {
@@ -81,6 +88,8 @@ impl Command {
             Self::SetGeometry { .. } => "set_geometry",
             Self::SetPersisted { .. } => "set_persisted",
             Self::SetShared { .. } => "set_shared",
+            Self::StartMove { .. } => "start_move",
+            Self::StartResize { .. } => "start_resize",
         }
     }
 }
@@ -228,6 +237,14 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
             key: string(args, "key", MAX_ID)?,
             value: json_value(args, "value")?,
         }),
+        "start_move" | "startMove" => Ok(Command::StartMove { id: id()? }),
+        "start_resize" | "startResize" => {
+            let edge = string(args, "edge", 16)?;
+            if crate::grab::Edge::parse(&edge).is_none() {
+                return Err(CommandError::InvalidRange("edge"));
+            }
+            Ok(Command::StartResize { id: id()?, edge })
+        }
         other => Err(CommandError::UnknownCommand(other.to_owned())),
     }
 }
@@ -284,7 +301,9 @@ impl FwState {
             | Command::Move { id, .. }
             | Command::Resize { id, .. }
             | Command::MoveToWorkspace { id, .. }
-            | Command::SetGeometry { id, .. } => id.clone(),
+            | Command::SetGeometry { id, .. }
+            | Command::StartMove { id }
+            | Command::StartResize { id, .. } => id.clone(),
             Command::SetPersisted { key, .. } | Command::SetShared { key, .. } => key.clone(),
         };
         let window = self
@@ -381,6 +400,26 @@ impl FwState {
                 let _ = width;
                 let _ = height;
                 Ok(json!({"geometry_pending": serial, "x": x, "y": y}))
+            }
+            Command::StartMove { .. } => {
+                let pointer = self
+                    .seat
+                    .get_pointer()
+                    .map(|pointer| pointer.current_location())
+                    .unwrap_or_default();
+                self.begin_grab(window.clone(), None, pointer);
+                Ok(json!({"grab": "move", "id": id}))
+            }
+            Command::StartResize { edge, .. } => {
+                let parsed =
+                    crate::grab::Edge::parse(&edge).ok_or(CommandError::InvalidRange("edge"))?;
+                let pointer = self
+                    .seat
+                    .get_pointer()
+                    .map(|pointer| pointer.current_location())
+                    .unwrap_or_default();
+                self.begin_grab(window.clone(), Some(parsed), pointer);
+                Ok(json!({"grab": edge, "id": id}))
             }
             // Já tratados no início de `dispatch_command` (não dependem de janela).
             Command::SetPersisted { .. } | Command::SetShared { .. } => Ok(json!({})),

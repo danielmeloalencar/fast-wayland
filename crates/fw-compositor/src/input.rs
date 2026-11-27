@@ -110,6 +110,9 @@ impl FwState {
                         },
                     );
                     pointer.frame(self);
+                    if self.grab.is_some() {
+                        self.update_grab(pos);
+                    }
                 }
             }
             InputEvent::PointerButton { event, .. } => {
@@ -118,7 +121,11 @@ impl FwState {
                 let button = event.button_code();
                 let button_state = event.state();
 
+                if button_state == ButtonState::Released && self.grab.is_some() {
+                    self.end_grab();
+                }
                 if button_state == ButtonState::Pressed
+                    && self.grab.is_none()
                     && self
                         .seat
                         .get_pointer()
@@ -198,6 +205,11 @@ impl FwState {
                 let under = self.surface_under_with_holes(pointer.current_location());
                 pointer.relative_motion(self, under, &motion);
                 pointer.frame(self);
+                if self.grab.is_some() {
+                    let location = pointer.current_location();
+                    let moved = location + event.delta();
+                    self.update_grab(moved);
+                }
             }
             _ => {}
         }
