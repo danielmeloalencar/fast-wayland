@@ -16,6 +16,7 @@ use smithay::{
         Seat, SeatState,
     },
     output::Output,
+    reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as ToplevelState,
     reexports::{
         calloop::{EventLoop, LoopSignal},
         wayland_server::{
@@ -26,7 +27,7 @@ use smithay::{
     },
     utils::{Logical, Point, Serial, SERIAL_COUNTER},
     wayland::{
-        compositor::{CompositorClientState, CompositorState},
+        compositor::{with_states, CompositorClientState, CompositorState, SurfaceAttributes},
         cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
         foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState},
@@ -40,7 +41,7 @@ use smithay::{
         session_lock::{LockSurface, SessionLockManagerState},
         shell::{
             wlr_layer::WlrLayerShellState,
-            xdg::{decoration::XdgDecorationState, XdgShellState},
+            xdg::{decoration::XdgDecorationState, XdgShellState, XdgToplevelSurfaceData},
         },
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
@@ -115,6 +116,12 @@ pub struct FwState {
     pub tx_latencies_us: Vec<u128>,
     /// Teclas atualmente pressionadas (para o atalho de emergência).
     pub pressed_keys: HashSet<u32>,
+    /// A cena mudou desde o último frame (M1-10): sem dano, o loop não redesenha.
+    pub needs_redraw: bool,
+    /// Frames realmente desenhados/apresentados (evidência de ociosidade).
+    pub frames_rendered: u64,
+    /// Frames ignorados por ausência de dano.
+    pub frames_skipped: u64,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -246,6 +253,9 @@ impl FwState {
             tx_applied: 0,
             tx_latencies_us: Vec::new(),
             pressed_keys: HashSet::new(),
+            needs_redraw: true,
+            frames_rendered: 0,
+            frames_skipped: 0,
         })
     }
 
@@ -326,6 +336,7 @@ impl FwState {
     /// Política de foco/z-order: eleva a janela, marca como ativa e transfere o
     /// foco de teclado. Usada por clique, por janela nova e por xdg-activation.
     pub fn focus_window(&mut self, window: &Window, serial: Serial) {
+        self.needs_redraw = true;
         self.space.raise_element(window, true);
         for mapped in self.space.elements() {
             mapped.set_activated(mapped == window);
@@ -349,8 +360,75 @@ impl FwState {
         self.idle_notifier.notify_activity();
     }
 
+    /// Marca a cena como suja: o próximo ciclo deve redesenhar o output (M1-10).
+    pub fn invalidate(&mut self) {
+        self.needs_redraw = true;
+    }
+
+    /// Registra um frame desenhado e limpa a flag de dano.
+    pub fn frame_rendered(&mut self) {
+        self.frames_rendered += 1;
+        self.needs_redraw = false;
+    }
+
+    /// Registra um frame ignorado por ausência de mudanças.
+    pub fn frame_skipped(&mut self) {
+        self.frames_skipped += 1;
+    }
+
+    /// Verifica se existe fullscreen opaco cobrindo o output (candidato a scanout).
+    pub fn log_scanout_candidate(&self) {
+        let Some(output) = self.space.outputs().next() else {
+            return;
+        };
+        let Some(output_geometry) = self.space.output_geometry(output) else {
+            return;
+        };
+        let candidate = self.space.elements().any(|window| {
+            let Some(toplevel) = window.toplevel() else {
+                return false;
+            };
+            let fullscreen = with_states(toplevel.wl_surface(), |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|data| {
+                        data.lock()
+                            .ok()
+                            .map(|guard| guard.current.states.contains(ToplevelState::Fullscreen))
+                    })
+                    .unwrap_or(false)
+            });
+            let opaque = with_states(toplevel.wl_surface(), |states| {
+                states
+                    .cached_state
+                    .get::<SurfaceAttributes>()
+                    .current()
+                    .opaque_region
+                    .is_some()
+            });
+            let geometry = self.space.element_geometry(window).unwrap_or_default();
+            crate::damage::scanout_candidate(
+                fullscreen,
+                opaque,
+                crate::damage::covers_output(geometry, output_geometry),
+            )
+        });
+        tracing::info!("scanout direto: candidato fullscreen opaco = {candidate}");
+    }
+
+    /// Resume contadores de renderização para diagnóstico (`--damage-test`).
+    pub fn log_damage_summary(&self) {
+        tracing::info!(
+            "damage tracking: {} frame(s) desenhado(s), {} ignorado(s) sem dano",
+            self.frames_rendered,
+            self.frames_skipped
+        );
+    }
+
     /// Remove o foco de teclado e desativa todas as janelas.
     pub fn clear_focus(&mut self, serial: Serial) {
+        self.needs_redraw = true;
         for window in self.space.elements() {
             window.set_activated(false);
             if let Some(toplevel) = window.toplevel() {
@@ -373,6 +451,7 @@ impl FwState {
 
     /// Movimento programático (autoridade Rust): a UI pede um delta, o compositor aplica.
     pub fn move_first_window(&mut self, dx: i32, dy: i32) {
+        self.needs_redraw = true;
         let Some(window) = self.first_client() else {
             tracing::warn!("move_first_window: nenhuma janela mapeada");
             return;
@@ -388,6 +467,7 @@ impl FwState {
 
     /// Resize xdg: envia configure com novo tamanho e espera o ack do cliente.
     pub fn request_resize_first_window(&mut self, width: i32, height: i32) -> Option<Serial> {
+        self.needs_redraw = true;
         let window = self.first_client()?;
         let toplevel = window.toplevel()?.clone();
         let size = (width, height).into();
@@ -444,6 +524,7 @@ impl FwState {
 
     /// Minimiza escondendo a janela do Space (a política de restauração é M5-03).
     pub fn minimize_first_window(&mut self) {
+        self.needs_redraw = true;
         let Some(window) = self.first_client() else {
             return;
         };
@@ -456,6 +537,7 @@ impl FwState {
     }
 
     pub fn restore_minimized_windows(&mut self) {
+        self.needs_redraw = true;
         let count = self.minimized_windows.len();
         for (window, location) in self.minimized_windows.drain(..) {
             self.space.map_element(window, location, false);
@@ -546,6 +628,7 @@ impl FwState {
             return;
         };
         self.tx_acked = false;
+        self.needs_redraw = true;
         self.space.map_element(window, location, true);
         if let Some(requested) = self.tx_requested_at.take() {
             let micros = requested.elapsed().as_micros();

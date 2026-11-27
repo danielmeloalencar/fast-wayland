@@ -45,6 +45,8 @@ impl FwState {
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
         ) {
             self.notify_activity();
+            // Movimento do cursor, foco e realimentação mudam a cena (M1-10).
+            self.needs_redraw = true;
         }
         match event {
             InputEvent::Keyboard { event, .. } => {

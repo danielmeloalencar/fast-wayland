@@ -5,12 +5,14 @@
 mod config;
 mod crash;
 mod cursor;
+mod damage;
 mod drm;
 mod handlers;
 mod input;
 mod outputs;
 mod state;
 mod watchdog;
+mod wayland_source;
 mod winit;
 
 use std::sync::Arc;
@@ -61,6 +63,7 @@ fn usage() {
     println!("  --selection-test  publica clipboard/primary do compositor para leitura");
     println!("  --protocol-test   modo headless: despacha clientes em timer (sem GPU/display)");
     println!("  --crash-test      agenda um panic para validar o crash handler (código 72)");
+    println!("  --damage-test     registra contadores de frames e candidato a scanout");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -212,6 +215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut selection_test = false;
     let mut protocol_test = false;
     let mut crash_test = false;
+    let mut damage_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -221,6 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--selection-test",
         "--protocol-test",
         "--crash-test",
+        "--damage-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -232,7 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--relative-test" => relative_test = true,
                 "--selection-test" => selection_test = true,
                 "--protocol-test" => protocol_test = true,
-                _ => crash_test = true,
+                "--crash-test" => crash_test = true,
+                _ => damage_test = true,
             }
         }
     }
@@ -371,6 +377,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data.state.publish_test_selections();
     }
 
+    if damage_test {
+        let timer = Timer::from_duration(std::time::Duration::from_secs(3));
+        if let Err(err) =
+            event_loop
+                .handle()
+                .insert_source(timer, |_, (): &mut (), data: &mut CalloopData| {
+                    data.state.log_damage_summary();
+                    data.state.log_scanout_candidate();
+                    TimeoutAction::Drop
+                })
+        {
+            tracing::error!("falha ao agendar damage-test: {err}");
+        }
+    }
+
     if crash_test {
         let timer = Timer::from_duration(std::time::Duration::from_millis(500));
         if let Err(err) = event_loop
@@ -406,6 +427,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let result = crash::run(|| event_loop.run(None, &mut data, |_| {}));
+    data.state.log_damage_summary();
     watchdog.stop();
     let code = watchdog.exit_code().max(crash::exit_code());
     if code != 0 {
