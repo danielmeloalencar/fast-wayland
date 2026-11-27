@@ -22,18 +22,23 @@ use smithay::{
     wayland::{
         compositor::{CompositorClientState, CompositorState},
         cursor_shape::CursorShapeManagerState,
+        dmabuf::DmabufState,
+        fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
+        presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
         shell::xdg::{decoration::XdgDecorationState, XdgShellState},
         shm::ShmState,
+        single_pixel_buffer::SinglePixelBufferState,
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
         xdg_activation::{XdgActivationHandler, XdgActivationState},
     },
 };
 
-use crate::{config, cursor, CalloopData};
+use crate::{config, cursor, handlers, CalloopData};
 
 pub struct FwState {
     /// Configuração efetiva (keymap, repeat, cursor, escalas).
@@ -48,6 +53,11 @@ pub struct FwState {
     pub space: Space<Window>,
     pub loop_signal: LoopSignal,
     pub compositor_state: CompositorState,
+    pub dmabuf_state: DmabufState,
+    pub viewporter_state: ViewporterState,
+    pub presentation_state: PresentationState,
+    pub fractional_scale_state: FractionalScaleManagerState,
+    pub single_pixel_buffer_state: SinglePixelBufferState,
     pub xdg_shell_state: XdgShellState,
     pub decoration_state: XdgDecorationState,
     pub activation_state: XdgActivationState,
@@ -105,6 +115,16 @@ impl FwState {
         let cursor_theme = cursor::CursorTheme::new(&config.cursor_theme, config.cursor_size);
 
         let compositor_state = CompositorState::new::<Self>(dh);
+        let mut dmabuf_state = DmabufState::new();
+        let formats = handlers::render_protocols::dmabuf_formats();
+        dmabuf_state.create_global::<Self>(dh, formats);
+        let viewporter_state = ViewporterState::new::<Self>(dh);
+        let presentation_state = PresentationState::new::<Self>(dh, 1); // CLOCK_MONOTONIC
+        let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
+        let single_pixel_buffer_state = SinglePixelBufferState::new::<Self>(dh);
+        tracing::info!(
+            "protocolos dmabuf/viewporter/presentation/fractional-scale/single-pixel registrados"
+        );
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
         let decoration_state = XdgDecorationState::new::<Self>(dh);
         let activation_state = XdgActivationState::new::<Self>(dh);
@@ -154,6 +174,11 @@ impl FwState {
             space,
             loop_signal,
             compositor_state,
+            dmabuf_state,
+            viewporter_state,
+            presentation_state,
+            fractional_scale_state,
+            single_pixel_buffer_state,
             xdg_shell_state,
             decoration_state,
             activation_state,

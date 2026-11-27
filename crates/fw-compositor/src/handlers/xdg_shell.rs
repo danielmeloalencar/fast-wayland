@@ -27,7 +27,7 @@ use smithay::{
     },
 };
 
-use crate::{state::SHELL_APP_ID, FwState};
+use crate::{handlers, state::SHELL_APP_ID, FwState};
 
 impl XdgShellHandler for FwState {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -52,6 +52,7 @@ impl XdgShellHandler for FwState {
         } else {
             tracing::info!("novo xdg_toplevel mapeado: {app_id:?} em {location:?}");
         }
+        self.apply_fractional_scale(surface.wl_surface());
         // Pelo protocolo o configure inicial deve chegar ANTES do primeiro commit.
         surface.send_configure();
         if !privileged {
@@ -61,6 +62,7 @@ impl XdgShellHandler for FwState {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.apply_fractional_scale(surface.wl_surface());
         self.unconstrain_popup(&surface);
         if let Err(err) = self.popups.track_popup(PopupKind::Xdg(surface)) {
             tracing::warn!("falha ao rastrear popup: {err}");
@@ -241,6 +243,18 @@ pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: 
 }
 
 impl FwState {
+    /// Escala fracionária preferida do primeiro output (M1-02).
+    fn apply_fractional_scale(&self, surface: &WlSurface) {
+        let scale = self
+            .space
+            .outputs()
+            .next()
+            .map_or(1.0, |output| output.current_scale().fractional_scale());
+        with_states(surface, |states| {
+            handlers::render_protocols::set_preferred_scale(states, scale);
+        });
+    }
+
     fn app_id(surface: &ToplevelSurface) -> String {
         with_states(surface.wl_surface(), |states| {
             states
