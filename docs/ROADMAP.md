@@ -79,7 +79,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [ ] M4-07 · `@fast-wayland/vanilla` (Custom Elements) · M4-04 · mini-desktop sem framework
 - [ ] M4-08 · `@fast-wayland/vue` · M4-04 · mini-desktop em Vue
 - [ ] M4-09 · Docs de API (TypeDoc) + guia "primeiro desktop em 15 min" · M4-05 · um junior/agente novato segue sem ajuda
-- [ ] M4-10 · `scripts/conformance.sh`: extrai blocos `@conformance` de `docs/spec/north-star.md`, typecheck contra `packages/react` e execução no `fw-mock` · M4-05,INF-03 · CI falha se o exemplo norte deixar de compilar/rodar
+- [x] M4-10 · `scripts/conformance.sh`: extrai blocos `@conformance` de `docs/spec/north-star.md`, typecheck contra `packages/react` e execução no `fw-mock` · M4-05,INF-03 · CI falha se o exemplo norte deixar de compilar/rodar · ✔ evidência: tasks/M4-10.md
 
 ## M5 — Gestão de janelas e workspaces
 - [ ] M5-01 · Workspaces: criar/remover/renomear/mover janela/por output · M2-04 · testes + exemplo

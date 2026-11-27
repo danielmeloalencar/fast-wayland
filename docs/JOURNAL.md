@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-10 — gate de conformance
+- Entregue: pacote `fast-wayland` (re-export do React + `/layouts` + `/config`) e `scripts/conformance.sh` integrado ao `check.sh`: extrai 11 blocos `@conformance`, gera stubs para imports relativos não definidos, typecheck com `Bundler` e executa o desktop no `fw-mock`.
+- APIs da spec completadas no React: `Icon`, `cx`, `useMedia`, `useWindowGrab`, `Shell.mount(element)` (cliente em `window.__fwClient`), `Overlay.onDismiss/captureKeyboard`, `Widget.position/onMove`, `NotificationCenter` (toasts/history/dismiss/clearAll), `unlock(pw)` e `WorkspaceBar` (`nth`/`prev`/`next`).
+- Descoberto: `declare module "react"` sem `import "react"` sobrescrevia os tipos reais; `WindowState` faltava import em Taskbar (o script injeta).
+- Evidência: `conformance: 11 blocos extraídos`, typecheck OK, teste vitest no mock OK, `scripts/check.sh` verde.
+
 ### 2026-11-27 · @opencode · M4-05
 - Entregue: hooks de serviços tipados e documentados. `usePersistedState`/`useSharedState` agora usam comandos do compositor e confirmam por eventos (ADR-006); `useService`, `useApps`, `useTray`, `useNotifications` e `useSession` consomem eventos de serviço com helpers de comando. README do pacote documenta a API; `fw-mock` broadcasta os eventos de persistência.
 - Evidência: 8 testes vitest (3 novos com jsdom) cobrindo confirmação otimista, broadcast entre outputs e tipagem de apps/tray/sessão. `scripts/check.sh` verde.
