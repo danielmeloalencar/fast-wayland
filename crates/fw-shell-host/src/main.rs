@@ -425,7 +425,13 @@ fn build_window(
         );
     });
 
-    webview.load_html(HTML, Some("fw://hello/index.html"));
+    match std::env::var("FW_DEV_URL") {
+        Ok(url) if !url.is_empty() => {
+            tracing::info!("modo dev: carregando {url} (HMR sem reiniciar a sessão)");
+            webview.load_uri(&url);
+        }
+        _ => webview.load_html(HTML, Some("fw://hello/index.html")),
+    }
     window.set_child(Some(&webview));
     if let Some(monitor) = monitor {
         window.fullscreen_on_monitor(monitor);
