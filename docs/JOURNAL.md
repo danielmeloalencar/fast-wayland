@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-04 — R1 fechado
+- Entregue: transação ADR-003 integrada ao IPC. `Ack` agora casa o serial com a transação pendente (`ack_pending_serial`), invalida a cena e só então `apply_pending_geometry()` move a janela no próximo commit (winit, DRM e tick de flush IPC). Após aplicar, `sync_model()` publica a geometria efetiva por patch.
+- Descoberto: WebKit throttleia `requestAnimationFrame` com a janela oculta; fallback de 16 ms garante o ack dentro do orçamento. Sem `sync_model()` pós-apply, o modelo ficava em 200 enquanto o DOM ia a 212 (desalinhamento).
+- Evidência: `IPC: comando set_geometry aceito` → `ack IPC serial=1 autorizado` → `geometria aplicada serial=1 em 37959µs (após ack)` → `fatia vertical ... dom=212px|geo=212|tx=1` (~38 ms, ≤ 3 frames). `scripts/check.sh` verde; ADR-003 atualizada.
+- Limitação: uma transação por vez (decisão 2 do spike); arrasto contínuo/bordas em M5-02 e captura visual em M9-03.
+
 ### 2026-11-27 · @opencode · M3-09 — fatia vertical (ponte provada)
 - Entregue: página HTML/JS pura (sem SDK) decorando a janela `foot` sobre a ponte IPC real: moldura com `<div data-fw-hole>`, barra com botões `close`/`minimize`/`maximize` e arrasto que envia `move` por deltas. A página recebe `snapshot`/`patch` reais e recalcula os buracos a cada geometria.
 - Descoberto: (1) mensagens que chegam antes do registro do listener no JS eram perdidas — o bridge agora bufferiza no Rust e a página sinaliza `ready`; (2) `const window = clientWindow()` sombreava o global `window` e impedia `window.fw.command` — renomeado para `client`; (3) o snapshot precisa ser re-sincronizado ao conectar (`sync_model()`) para incluir janelas mapeadas antes do shell.
