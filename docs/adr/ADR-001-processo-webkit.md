@@ -1,6 +1,6 @@
-# ADR-001 — Processo do shell: WebKitGTK separado (rascunho)
+# ADR-001 — Processo do shell: WebKitGTK separado (aceita)
 
-- **Status:** rascunho (a fechar em M0-10, após M0-09)
+- **Status:** aceita (B — host separado); revisão final em M0-10/G0
 - **Data:** 2026-11-26
 - **Decisão em avaliação:** **B** — `fw-shell-host` em processo separado, cliente Wayland privilegiado, WebKitGTK 6.0 do sistema.
 
@@ -31,8 +31,24 @@ Limitações do spike: (1) não foi possível capturar a tela do compositor para
 
 Manter **B** para os spikes seguintes. WPE permanece plano B caso M0-09 mostre latência ou consumo proibitivos. A estabilidade em 30 min e o orçamento de RSS serão reavaliados antes do congelamento (G0).
 
+## Comparação B × A (M0-09)
+
+| Critério | B — host separado (medido) | A — WPE embutido |
+|---|---|---|
+| RSS por output | mediana **240 MB**, mínimo 228 MB, pico **293 MB** (582 amostras) | não implementada; sem medição |
+| FPS (frame clock, com redraw forçado) | mediana **60**, máx. 61 (mín. 0 em pausas de frame) | não medido |
+| Latência de geometria (M0-07) | **51,8 ms** média / 53,0 ms máx. (~3 frames a 60 Hz) | não medido |
+| Estabilidade | 0 `WARN`/`ERROR`/`falhou` em 582 amostras | não medido |
+| Isolamento de crash | WebKit em processo separado; compositor intacto | acoplado ao compositor (risco R2) |
+| Complexidade / arquitetura | já integrada (`fw-shell-host`) | exigiria linkar WebKit ao compositor, contrariando o princípio de estabilidade (AGENTS.md) |
+
+**Decisão:** manter **B** para G0. A não foi implementada: além do custo de integrar WPE ao renderer do Smithay, ela eliminaria o isolamento de crash que é requisito do projeto. O pico de 293 MB ultrapassa o orçamento de ~250 MB por output — investigar em M3/M9-03 antes de G3.
+
+Limitação do soak: a execução planejada de 1800 s foi interrompida por decisão humana após ~10 min (582 amostras); o resultado é válido como tendência de curto prazo, não como prova de estabilidade em 30 min. O script `scripts/soak-m0-09.sh` permite repetir o teste completo.
+
 ## Consequências
 
 - `fw-shell-host` vira crate permanente com `gtk4` + `webkit6` pinados (0.10.3 / 0.5.0, compatíveis com Rust 1.85.1 — ver ADR-000).
 - O compositor precisa saber qual cliente é privilegiado (`app_id` por enquanto; depois protocolo dedicado em `fw-ipc`).
-- Medir novamente RSS com 2+ outputs em M3/M9 para confirmar o orçamento.
+- Revalidar RSS com 2+ outputs e corrigir o pico de 293 MB em M3/M9-03.
+- A (WPE) só volta a ser considerada se B falhar nos orçamentos de M9-03.
