@@ -1,8 +1,9 @@
 //! `fw-cli` — utilitários do comando `fw`.
 //!
-//! Nesta fase inicial só existe `fw doctor`: um diagnóstico read-only do
-//! ambiente (toolchain, WebKit/Mesa/libinput, GPU). Nenhum comando aqui
-//! altera o sistema.
+//! `fw doctor` é um diagnóstico read-only do ambiente; `fw session` cuida da
+//! instalação da sessão Wayland e da unidade systemd --user (M1-09).
+
+pub mod session;
 
 pub mod doctor {
     use std::process::Command;

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=fast-wayland
+GenericName=Wayland Compositor
+Comment=Compositor Wayland com desktop em JavaScript/HTML/CSS
+Exec=fw run
+TryExec=fw
+DesktopNames=fast-wayland
