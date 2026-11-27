@@ -83,7 +83,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 
 ## M5 — Gestão de janelas e workspaces
 - [ ] M5-01 · Workspaces: criar/remover/renomear/mover janela/por output · M2-04 · testes + exemplo
-- [ ] M5-02 · Move/resize interativos com eventos `grab`/`grab-end` e bordas · M3-04 · arrasto fluido, 4 bordas e 4 cantos
+- [~ @opencode 2026-11-27] M5-02 · Move/resize interativos com eventos `grab`/`grab-end` e bordas · M3-04 · arrasto fluido, 4 bordas e 4 cantos
 - [ ] M5-03 · Maximizar/restaurar/minimizar/fullscreen (+ restauração de geometria) · M5-02 · estados coerentes entre apps GTK/Qt
 - [ ] M5-04 · Políticas de foco, urgência, alt-tab (API), always-on-top · M5-03 · eventos documentados
 - [ ] M5-05 · Overview/Mission Control com `WindowLayer scale` + `mirror` · M3-05 · DnD janela→workspace
