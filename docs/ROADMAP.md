@@ -29,7 +29,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M1-07 · dmabuf, viewporter, presentation-time, fractional-scale, single-pixel-buffer · M1-04 · globals registrados e callbacks de frame integrados; gl/vídeo sem artefatos delegado ao teste hw
 - [x] M1-08 · layer-shell (clientes externos), foreign-toplevel, idle-notify, ext-session-lock · M1-04 · globals + configure/locked/idled/toplevel validados por cliente sintético; waybar/swaylock reais delegados ao teste hw
 - [x] M1-09 · Watchdog, atalho de emergência, crash handler, sessão systemd --user, `.desktop` de sessão · M1-02 · watchdog 70/71, crash 72 e atalho 0 verificados; install-session gera .desktop + unidade; login real no DM delegado ao teste hw
-- [ ] M1-10 · Scanout direto para fullscreen opaco + damage tracking correto · M1-07 · CPU/GPU ociosos ~0 sem mudanças
+- [~ @opencode 2026-11-27] M1-10 · Scanout direto para fullscreen opaco + damage tracking correto · M1-07 · CPU/GPU ociosos ~0 sem mudanças
 - [item-cancelado-pelo-usuario (ir para proximo)] M1-11 · Soak: 8h com apps variados, sem vazamento de memória/fd · M1-09 · relatório no JOURNAL
 
 ## M2 — IPC, estado e geração de tipos
