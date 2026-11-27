@@ -1,3 +1,7 @@
 packages:
   - "packages/*"
   - "examples/*"
+
+# vitest/vite dependem do binário esbuild; aprovado explicitamente (política de supply-chain).
+allowBuilds:
+  esbuild: true
