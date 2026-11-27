@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-07
+- Entregue: transação de geometria em `FwState` (`pending_geometry` + serial + `tx_acked`), aplicação no redraw (commit do shell) e teste contínuo `--geometry-test` com 10 ciclos request/ack. ADR-003 em rascunho.
+- Evidência: `set_geometry serial=N ... pendente` → `ack serial=N` → `geometria aplicada ... após ack`; resumo `6 aplicações, média=51838µs, máxima=52964µs, sem desalinhamento (apply após ack)` — ~3 frames a 60 Hz, constante.
+- Decisão: novo `setGeometry` durante transação pendente é recusado; `fw-ipc` deve carregar `serial` em `command`/`ack` (M2-01).
+- Limitação: gravação em câmera lenta indisponível; ausência de desalinhamento demonstrada pela invariante e pelos logs, não por pixels (reavaliar em M3-04/M9-03).
+- Próximo: M0-08 — somente com SSH/atalho de emergência/watchdog ativos; este ambiente é uma sessão Wayland aninhada, sem TTY seguro.
+
 ### 2026-11-26 · @opencode · M0-06
 - Entregue: plano do shell no compositor (shell elevado no redraw, `shell_window`), contrato `--regions` entre compositor e `fw-shell-host`, 3 clientes em cascata e hit-test programático (`--holes-test`). ADR-004 em rascunho.
 - Descoberto: GTK rejeita argumentos desconhecidos em `app.run()` — foi preciso filtrar `--regions` e chamar `run_with_args`. `app_id` chega vazio no `new_toplevel`; o reconhecimento do shell acontece em `app_id_changed`.
