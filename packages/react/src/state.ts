@@ -110,10 +110,10 @@ export function adaptWindows(state: DesktopState, client: IpcClient): FwWindow[]
       const serial = ++geometrySerial;
       command(client, "set_geometry", {
         id: wire.id,
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
         serial,
       });
       if (typeof requestAnimationFrame === "function") {

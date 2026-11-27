@@ -104,8 +104,8 @@ const HTML: &str = r#"<!doctype html>
     frame.style.top = (g.y + dy) + 'px';
     sendHoles();
     window.fw.command('set_geometry', {
-      id: frameId, x: g.x + dx, y: g.y + dy,
-      width: g.width, height: g.height, serial: serial
+      id: frameId, x: Math.round(g.x + dx), y: Math.round(g.y + dy),
+      width: Math.round(g.width), height: Math.round(g.height), serial: serial
     }).then(() => new Promise((resolve) => {
       let done = false;
       const finish = () => {
@@ -305,7 +305,7 @@ fn build_window(
         .build();
 
     let provider = gtk4::CssProvider::new();
-    provider.load_from_data("window { background: transparent; }");
+    provider.load_from_data("window, webview { background: transparent; }");
     let display = gtk4::prelude::WidgetExt::display(&window);
     gtk4::style_context_add_provider_for_display(
         &display,
@@ -314,6 +314,8 @@ fn build_window(
     );
 
     let webview = WebView::new();
+    // WebKit pinta branco por padrão; sem isto o shell cobre os clientes.
+    webview.set_background_color(&gtk4::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
     let content = webview
         .user_content_manager()
         .expect("user content manager");
@@ -362,23 +364,6 @@ fn build_window(
         }
         Err(err) => tracing::warn!("IPC indisponível (modo somente UI): {err}"),
     }
-
-    let title = format!("fast-wayland · hello · output {output_index}");
-    let script = format!("document.getElementById('title').textContent = {title:?};");
-    let page_webview = webview.clone();
-    glib::timeout_add_local_once(Duration::from_millis(200), move || {
-        page_webview.evaluate_javascript(
-            &script,
-            None,
-            None,
-            None::<&gtk4::gio::Cancellable>,
-            |result| {
-                if let Err(err) = result {
-                    tracing::warn!("falha ao definir título do output: {err}");
-                }
-            },
-        );
-    });
 
     // Evidência do bridge: lê o resultado do comando `focus` feito pelo JS.
     let probe = webview.clone();
