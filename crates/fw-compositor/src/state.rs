@@ -364,6 +364,13 @@ impl FwState {
         }
     }
 
+    /// Id da primeira janela cliente (usado pelo `--command-test`).
+    pub fn first_window_id(&self) -> Option<String> {
+        self.first_client()?
+            .toplevel()
+            .map(|toplevel| format!("{:?}", toplevel.wl_surface().id()))
+    }
+
     /// Notifica atividade ao protocolo `ext-idle-notify` (M1-08).
     pub fn notify_activity(&mut self) {
         self.idle_notifier.notify_activity();

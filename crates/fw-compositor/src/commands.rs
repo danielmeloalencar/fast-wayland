@@ -1,0 +1,542 @@
+//! Comandos do compositor (M2-04): parser validado e despacho para o estado.
+//!
+//! O JS descreve a política; o Rust valida e aplica (AGENTS.md). Nenhum
+//! comando confia em campos ausentes, tipos errados ou valores fora dos
+//! limites — falsos comandos devem virar `CommandError`, nunca panic.
+
+use serde_json::{json, Value};
+use smithay::{reexports::wayland_server::Resource, utils::SERIAL_COUNTER};
+
+use crate::FwState;
+
+const MAX_COORD: i32 = 100_000;
+const MAX_SIZE: u32 = 16_384;
+const MAX_ID: usize = 128;
+
+/// Comandos aceitos pelo compositor (nomes do protocolo em `snake_case`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Focus {
+        id: String,
+    },
+    Close {
+        id: String,
+    },
+    Minimize {
+        id: String,
+        enabled: bool,
+    },
+    Maximize {
+        id: String,
+        enabled: bool,
+    },
+    Fullscreen {
+        id: String,
+        enabled: bool,
+    },
+    Move {
+        id: String,
+        dx: i32,
+        dy: i32,
+    },
+    Resize {
+        id: String,
+        width: u32,
+        height: u32,
+    },
+    MoveToWorkspace {
+        id: String,
+        workspace: String,
+    },
+    SetGeometry {
+        id: String,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        serial: u32,
+    },
+}
+
+impl Command {
+    /// Nome canônico do comando (`snake_case`, igual ao protocolo IPC).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Focus { .. } => "focus",
+            Self::Close { .. } => "close",
+            Self::Minimize { .. } => "minimize",
+            Self::Maximize { .. } => "maximize",
+            Self::Fullscreen { .. } => "fullscreen",
+            Self::Move { .. } => "move",
+            Self::Resize { .. } => "resize",
+            Self::MoveToWorkspace { .. } => "move_to_workspace",
+            Self::SetGeometry { .. } => "set_geometry",
+        }
+    }
+}
+
+/// Erros de validação/despacho de comandos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandError {
+    UnknownCommand(String),
+    MissingField(&'static str),
+    InvalidType(&'static str),
+    InvalidRange(&'static str),
+    WindowNotFound(String),
+    WorkspaceNotFound(String),
+}
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownCommand(name) => write!(f, "comando desconhecido: {name}"),
+            Self::MissingField(field) => write!(f, "campo obrigatório ausente: {field}"),
+            Self::InvalidType(field) => write!(f, "tipo inválido no campo: {field}"),
+            Self::InvalidRange(field) => write!(f, "valor fora do intervalo: {field}"),
+            Self::WindowNotFound(id) => write!(f, "janela não encontrada: {id}"),
+            Self::WorkspaceNotFound(id) => write!(f, "workspace não encontrado: {id}"),
+        }
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+fn field<'a>(args: &'a Value, key: &'static str) -> Result<&'a Value, CommandError> {
+    args.get(key).ok_or(CommandError::MissingField(key))
+}
+
+fn string(args: &Value, key: &'static str, max: usize) -> Result<String, CommandError> {
+    let value = field(args, key)?
+        .as_str()
+        .ok_or(CommandError::InvalidType(key))?;
+    if value.is_empty() || value.len() > max {
+        return Err(CommandError::InvalidRange(key));
+    }
+    Ok(value.to_owned())
+}
+
+fn boolean(args: &Value, key: &'static str) -> Result<bool, CommandError> {
+    field(args, key)?
+        .as_bool()
+        .ok_or(CommandError::InvalidType(key))
+}
+
+fn integer(args: &Value, key: &'static str, min: i64, max: i64) -> Result<i64, CommandError> {
+    let value = field(args, key)?
+        .as_i64()
+        .ok_or(CommandError::InvalidType(key))?;
+    if !(min..=max).contains(&value) {
+        return Err(CommandError::InvalidRange(key));
+    }
+    Ok(value)
+}
+
+fn unsigned(args: &Value, key: &'static str, max: u64) -> Result<u32, CommandError> {
+    let value = field(args, key)?
+        .as_u64()
+        .ok_or(CommandError::InvalidType(key))?;
+    if value == 0 || value > max {
+        return Err(CommandError::InvalidRange(key));
+    }
+    u32::try_from(value).map_err(|_| CommandError::InvalidRange(key))
+}
+
+/// Converte `name` + `args` num comando tipado e validado.
+pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> {
+    let id = || string(args, "id", MAX_ID);
+    match name {
+        "focus" => Ok(Command::Focus { id: id()? }),
+        "close" => Ok(Command::Close { id: id()? }),
+        "minimize" => Ok(Command::Minimize {
+            id: id()?,
+            enabled: boolean(args, "enabled")?,
+        }),
+        "maximize" => Ok(Command::Maximize {
+            id: id()?,
+            enabled: boolean(args, "enabled")?,
+        }),
+        "fullscreen" => Ok(Command::Fullscreen {
+            id: id()?,
+            enabled: boolean(args, "enabled")?,
+        }),
+        "move" => Ok(Command::Move {
+            id: id()?,
+            dx: i32::try_from(integer(
+                args,
+                "dx",
+                -i64::from(MAX_COORD),
+                i64::from(MAX_COORD),
+            )?)
+            .map_err(|_| CommandError::InvalidRange("dx"))?,
+            dy: i32::try_from(integer(
+                args,
+                "dy",
+                -i64::from(MAX_COORD),
+                i64::from(MAX_COORD),
+            )?)
+            .map_err(|_| CommandError::InvalidRange("dy"))?,
+        }),
+        "resize" => Ok(Command::Resize {
+            id: id()?,
+            width: unsigned(args, "width", u64::from(MAX_SIZE))?,
+            height: unsigned(args, "height", u64::from(MAX_SIZE))?,
+        }),
+        "move_to_workspace" | "moveToWorkspace" => Ok(Command::MoveToWorkspace {
+            id: id()?,
+            workspace: string(args, "workspace", 64)?,
+        }),
+        "set_geometry" | "setGeometry" => Ok(Command::SetGeometry {
+            id: id()?,
+            x: i32::try_from(integer(
+                args,
+                "x",
+                -i64::from(MAX_COORD),
+                i64::from(MAX_COORD),
+            )?)
+            .map_err(|_| CommandError::InvalidRange("x"))?,
+            y: i32::try_from(integer(
+                args,
+                "y",
+                -i64::from(MAX_COORD),
+                i64::from(MAX_COORD),
+            )?)
+            .map_err(|_| CommandError::InvalidRange("y"))?,
+            width: unsigned(args, "width", u64::from(MAX_SIZE))?,
+            height: unsigned(args, "height", u64::from(MAX_SIZE))?,
+            serial: u32::try_from(integer(args, "serial", 0, i64::from(u32::MAX))?)
+                .map_err(|_| CommandError::InvalidRange("serial"))?,
+        }),
+        other => Err(CommandError::UnknownCommand(other.to_owned())),
+    }
+}
+
+impl FwState {
+    /// Identificador estável de uma janela (o mesmo usado no modelo).
+    pub fn surface_id(
+        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    ) -> String {
+        format!("{:?}", surface.id())
+    }
+
+    /// Localiza uma janela mapeada ou minimizada pelo id do modelo.
+    pub fn window_by_id(&self, id: &str) -> Option<smithay::desktop::Window> {
+        let matches = |window: &smithay::desktop::Window| {
+            window
+                .toplevel()
+                .is_some_and(|toplevel| Self::surface_id(toplevel.wl_surface()) == id)
+        };
+        self.space
+            .elements()
+            .find(|window| matches(window))
+            .cloned()
+            .or_else(|| {
+                self.minimized_windows
+                    .iter()
+                    .find(|(window, _)| matches(window))
+                    .map(|(window, _)| window.clone())
+            })
+    }
+
+    /// Valida e aplica um comando, devolvendo o resultado serializado.
+    #[allow(clippy::too_many_lines)]
+    pub fn dispatch_command(&mut self, name: &str, args: &Value) -> Result<Value, CommandError> {
+        let command = parse_command(name, args)?;
+        tracing::debug!("comando {} recebido", command.name());
+        let id = match &command {
+            Command::Focus { id }
+            | Command::Close { id }
+            | Command::Minimize { id, .. }
+            | Command::Maximize { id, .. }
+            | Command::Fullscreen { id, .. }
+            | Command::Move { id, .. }
+            | Command::Resize { id, .. }
+            | Command::MoveToWorkspace { id, .. }
+            | Command::SetGeometry { id, .. } => id.clone(),
+        };
+        let window = self
+            .window_by_id(&id)
+            .ok_or_else(|| CommandError::WindowNotFound(id.clone()))?;
+
+        match command {
+            Command::Focus { .. } => {
+                self.focus_window(&window, SERIAL_COUNTER.next_serial());
+                Ok(json!({"focused": id}))
+            }
+            Command::Close { .. } => {
+                let Some(toplevel) = window.toplevel() else {
+                    return Err(CommandError::WindowNotFound(id));
+                };
+                toplevel.send_close();
+                Ok(json!({"closed": id}))
+            }
+            Command::Minimize { enabled, .. } => {
+                if enabled {
+                    self.minimize_window(&window);
+                } else {
+                    self.restore_window(&window);
+                }
+                Ok(json!({"minimized": enabled}))
+            }
+            Command::Maximize { enabled, .. } => {
+                let Some(toplevel) = window.toplevel().cloned() else {
+                    return Err(CommandError::WindowNotFound(id));
+                };
+                self.apply_maximized(&toplevel, enabled);
+                Ok(json!({"maximized": enabled}))
+            }
+            Command::Fullscreen { enabled, .. } => {
+                let Some(toplevel) = window.toplevel().cloned() else {
+                    return Err(CommandError::WindowNotFound(id));
+                };
+                self.apply_fullscreen(&toplevel, enabled, false);
+                Ok(json!({"fullscreen": enabled}))
+            }
+            Command::Move { dx, dy, .. } => {
+                let location = self
+                    .space
+                    .element_location(&window)
+                    .ok_or(CommandError::WindowNotFound(id))?;
+                self.invalidate();
+                self.space
+                    .map_element(window, (location.x + dx, location.y + dy), true);
+                Ok(json!({"moved": [dx, dy]}))
+            }
+            Command::Resize { width, height, .. } => {
+                let toplevel = window
+                    .toplevel()
+                    .cloned()
+                    .ok_or(CommandError::WindowNotFound(id))?;
+                let size = (
+                    i32::try_from(width).unwrap_or(0),
+                    i32::try_from(height).unwrap_or(0),
+                )
+                    .into();
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                    state.bounds = Some(size);
+                });
+                let serial = toplevel.send_configure();
+                self.pending_xdg_resize = Some((toplevel.wl_surface().clone(), serial));
+                self.invalidate();
+                Ok(json!({"resized": [width, height], "serial": u32::from(serial)}))
+            }
+            Command::MoveToWorkspace { workspace, .. } => {
+                if !self.model.workspaces.contains_key(&workspace) {
+                    return Err(CommandError::WorkspaceNotFound(workspace));
+                }
+                // Workspaces múltiplos são M5-01; aqui apenas validamos e confirmamos.
+                Ok(json!({"workspace": workspace}))
+            }
+            Command::SetGeometry {
+                x,
+                y,
+                width,
+                height,
+                serial,
+                ..
+            } => {
+                if self.pending_geometry.is_some() {
+                    return Err(CommandError::InvalidRange("pending_geometry"));
+                }
+                let location = (x, y).into();
+                self.pending_geometry = Some((window, location, serial));
+                self.tx_serial = serial + 1;
+                self.tx_requested_at = Some(std::time::Instant::now());
+                self.tx_acked = false;
+                self.invalidate();
+                let _ = width;
+                let _ = height;
+                Ok(json!({"geometry_pending": serial, "x": x, "y": y}))
+            }
+        }
+    }
+
+    fn minimize_window(&mut self, window: &smithay::desktop::Window) {
+        self.invalidate();
+        if let Some(location) = self.space.element_location(window) {
+            self.space.unmap_elem(window);
+            self.minimized_windows.push((window.clone(), location));
+        }
+    }
+
+    fn restore_window(&mut self, window: &smithay::desktop::Window) {
+        self.invalidate();
+        if let Some(index) = self
+            .minimized_windows
+            .iter()
+            .position(|(candidate, _)| candidate == window)
+        {
+            let (_, location) = self.minimized_windows.remove(index);
+            self.space.map_element(window.clone(), location, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_focus_and_close() {
+        assert_eq!(
+            parse_command("focus", &json!({"id": "w1"})),
+            Ok(Command::Focus { id: "w1".into() })
+        );
+        assert_eq!(
+            parse_command("close", &json!({"id": "w1"})),
+            Ok(Command::Close { id: "w1".into() })
+        );
+        assert_eq!(
+            parse_command("focus", &json!({})),
+            Err(CommandError::MissingField("id"))
+        );
+        assert_eq!(
+            parse_command("focus", &json!({"id": ""})),
+            Err(CommandError::InvalidRange("id"))
+        );
+    }
+
+    #[test]
+    fn parses_toggle_commands() {
+        let args = json!({"id": "w1", "enabled": true});
+        assert_eq!(
+            parse_command("minimize", &args),
+            Ok(Command::Minimize {
+                id: "w1".into(),
+                enabled: true
+            })
+        );
+        assert_eq!(
+            parse_command("maximize", &args),
+            Ok(Command::Maximize {
+                id: "w1".into(),
+                enabled: true
+            })
+        );
+        assert_eq!(
+            parse_command("fullscreen", &args),
+            Ok(Command::Fullscreen {
+                id: "w1".into(),
+                enabled: true
+            })
+        );
+        assert_eq!(
+            parse_command("minimize", &json!({"id": "w1", "enabled": "yes"})),
+            Err(CommandError::InvalidType("enabled"))
+        );
+    }
+
+    #[test]
+    fn parses_move_and_validates_bounds() {
+        assert_eq!(
+            parse_command("move", &json!({"id": "w1", "dx": 10, "dy": -5})),
+            Ok(Command::Move {
+                id: "w1".into(),
+                dx: 10,
+                dy: -5
+            })
+        );
+        assert_eq!(
+            parse_command("move", &json!({"id": "w1", "dx": 100_001, "dy": 0})),
+            Err(CommandError::InvalidRange("dx"))
+        );
+    }
+
+    #[test]
+    fn parses_resize_and_rejects_zero_or_huge() {
+        assert_eq!(
+            parse_command("resize", &json!({"id": "w1", "width": 640, "height": 480})),
+            Ok(Command::Resize {
+                id: "w1".into(),
+                width: 640,
+                height: 480
+            })
+        );
+        assert_eq!(
+            parse_command("resize", &json!({"id": "w1", "width": 0, "height": 10})),
+            Err(CommandError::InvalidRange("width"))
+        );
+        assert_eq!(
+            parse_command(
+                "resize",
+                &json!({"id": "w1", "width": 20_000, "height": 10})
+            ),
+            Err(CommandError::InvalidRange("width"))
+        );
+    }
+
+    #[test]
+    fn parses_workspace_aliases() {
+        let args = json!({"id": "w1", "workspace": "2"});
+        let expected = Command::MoveToWorkspace {
+            id: "w1".into(),
+            workspace: "2".into(),
+        };
+        assert_eq!(
+            parse_command("move_to_workspace", &args),
+            Ok(expected.clone())
+        );
+        assert_eq!(parse_command("moveToWorkspace", &args), Ok(expected));
+        assert_eq!(
+            parse_command("move_to_workspace", &json!({"id": "w1", "workspace": ""})),
+            Err(CommandError::InvalidRange("workspace"))
+        );
+    }
+
+    #[test]
+    fn parses_set_geometry_with_serial() {
+        let args = json!({"id": "w1", "x": 10, "y": 20, "width": 800, "height": 600, "serial": 7});
+        assert_eq!(
+            parse_command("setGeometry", &args),
+            Ok(Command::SetGeometry {
+                id: "w1".into(),
+                x: 10,
+                y: 20,
+                width: 800,
+                height: 600,
+                serial: 7,
+            })
+        );
+        assert_eq!(
+            parse_command(
+                "set_geometry",
+                &json!({"id": "w1", "x": 0, "y": 0, "width": 0, "height": 10, "serial": 1})
+            ),
+            Err(CommandError::InvalidRange("width"))
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_command() {
+        assert_eq!(
+            parse_command("explode", &json!({})),
+            Err(CommandError::UnknownCommand("explode".into()))
+        );
+    }
+
+    #[test]
+    fn command_names_are_canonical() {
+        assert_eq!(Command::Focus { id: "w".into() }.name(), "focus");
+        assert_eq!(
+            Command::MoveToWorkspace {
+                id: "w".into(),
+                workspace: "1".into()
+            }
+            .name(),
+            "move_to_workspace"
+        );
+        assert_eq!(
+            Command::SetGeometry {
+                id: "w".into(),
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+                serial: 0
+            }
+            .name(),
+            "set_geometry"
+        );
+    }
+}

@@ -2,6 +2,7 @@
 //! Uso: `cargo run -p fw-compositor -- [cliente1] [cliente2]`
 //! Por padrão abre `gnome-terminal` e `gnome-calculator`. Tecla F2 move a primeira janela.
 
+mod commands;
 mod config;
 mod crash;
 mod cursor;
@@ -65,6 +66,7 @@ fn usage() {
     println!("  --protocol-test   modo headless: despacha clientes em timer (sem GPU/display)");
     println!("  --crash-test      agenda um panic para validar o crash handler (código 72)");
     println!("  --damage-test     registra contadores de frames e candidato a scanout");
+    println!("  --command-test    despacha os comandos M2-04 contra um cliente real");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -217,6 +219,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut protocol_test = false;
     let mut crash_test = false;
     let mut damage_test = false;
+    let mut command_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -227,6 +230,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--protocol-test",
         "--crash-test",
         "--damage-test",
+        "--command-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -239,7 +243,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--selection-test" => selection_test = true,
                 "--protocol-test" => protocol_test = true,
                 "--crash-test" => crash_test = true,
-                _ => damage_test = true,
+                "--damage-test" => damage_test = true,
+                _ => command_test = true,
             }
         }
     }
@@ -376,6 +381,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if selection_test {
         data.state.publish_test_selections();
+    }
+
+    if command_test {
+        let timer = Timer::from_duration(std::time::Duration::from_secs(2));
+        if let Err(err) = event_loop
+            .handle()
+            .insert_source(timer, |_, (): &mut (), data: &mut CalloopData| {
+                let Some(id) = data.state.first_window_id() else {
+                    tracing::warn!("command-test: nenhuma janela cliente");
+                    return TimeoutAction::Drop;
+                };
+                let commands = vec![
+                    ("focus", serde_json::json!({"id": id})),
+                    ("maximize", serde_json::json!({"id": id, "enabled": true})),
+                    ("maximize", serde_json::json!({"id": id, "enabled": false})),
+                    ("fullscreen", serde_json::json!({"id": id, "enabled": true})),
+                    ("fullscreen", serde_json::json!({"id": id, "enabled": false})),
+                    ("minimize", serde_json::json!({"id": id, "enabled": true})),
+                    ("minimize", serde_json::json!({"id": id, "enabled": false})),
+                    ("move", serde_json::json!({"id": id, "dx": 8, "dy": 4})),
+                    ("resize", serde_json::json!({"id": id, "width": 640, "height": 480})),
+                    ("move_to_workspace", serde_json::json!({"id": id, "workspace": "1"})),
+                    ("set_geometry", serde_json::json!({"id": id, "x": 10, "y": 10, "width": 640, "height": 480, "serial": 5})),
+                    ("explode", serde_json::json!({})),
+                    ("resize", serde_json::json!({"id": id, "width": 0, "height": 0})),
+                ];
+                let mut accepted = 0;
+                let mut rejected = 0;
+                for (name, args) in commands {
+                    match data.state.dispatch_command(name, &args) {
+                        Ok(_) => accepted += 1,
+                        Err(err) => {
+                            rejected += 1;
+                            tracing::info!("command-test: {name} recusado: {err}");
+                        }
+                    }
+                }
+                tracing::info!("command-test: {accepted} aceito(s), {rejected} recusado(s)");
+                TimeoutAction::Drop
+            })
+        {
+            tracing::error!("falha ao agendar command-test: {err}");
+        }
     }
 
     if damage_test {
