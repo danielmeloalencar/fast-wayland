@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-07
+- Entregue: captura de teclado pelo shell (`set_keyboard_capture`), com foco movido para o `shell_window` e restauração da janela cliente ao liberar. Evento `shell:keyboard-capture`; `Overlay captureKeyboard` do React integrado.
+- Evidência: sonda IPC com `foot` + shell host → comandos aceitos e logs de foco indo para a superfície do shell e depois voltando ao `foot`. `scripts/check.sh` verde.
+- Limitação: lock real com PAM é M6-04; aqui é apenas o mecanismo de foco.
+
 ### 2026-11-27 · @opencode · M2-07
 - Entregue: allowlist do `fw.config.ts`. `PermissionSet` default-restritivo no compositor, comando `set_permissions` enviado por `Shell.mount` e `CommandError::PermissionDenied`. Checagem no nome bruto do comando, antes do parser, para cobrir também comandos ainda não implementados. ADR-007 registrada.
 - Evidência: sonda IPC → `launch firefox` e `lock` recusados com `permissão negada`; 55 testes no bin; `scripts/check.sh` verde.
