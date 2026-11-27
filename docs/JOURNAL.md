@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · INF-02
+- Entregue: `scripts/roadmap-lint.sh` valida estados (`[ ]`, `[x]`, `[~ @id AAAA-MM-DD]`, `[!]`, `[-]`), IDs únicos, deps existentes (incluindo fases/gates e expressões `todos ...`), cancelado com motivo+destino e `[x]` com aceite não vazio. Novo `scripts/test-roadmap-lint.sh` (6 mutações inválidas) e ambos integrados no `check.sh`.
+- Descoberto: o motivo de `[!]`/`[-]` pode estar no campo aceite em vez do marcador; o validador aceita as duas formas. O ROADMAP tem 109 tarefas e deps livres (`todos W11`, `todos os anteriores`) que precisaram de exceção explícita.
+- Evidência: `scripts/roadmap-lint.sh` → `OK (109 tarefas)`; `scripts/test-roadmap-lint.sh` → `OK` (estado inventado `[?]`, claim malformado, ID duplicado, dep `M9-99`, cancelado sem destino, `[x]` sem aceite falharam conforme esperado); `scripts/check.sh` verde.
+- Próximo: INF-03 (já presente: `docs/spec/north-star.md` e AGENTS.md referenciando) e M2-05 (keybinds `Super+1..9` no compositor).
+
 ### 2026-11-27 · @opencode · INF-01
 - Entregue: `scripts/status.sh` normaliza os marcadores do ROADMAP (`[-]` conta como resolvido e não bloqueia fase/gate; `[!]` vira Bloqueio; `[~]` vira Em andamento), escolhe a próxima tarefa pela ordem do ROADMAP, deriva "Decisões abertas" do campo `Status:` dos ADRs (`FW_ADR_DIR` permite fixtures), lista HW pendentes e condiciona G1 a HW-01..HW-08. Novo `scripts/test-status.sh` roda dentro do `check.sh`.
 - Descoberto: o parser antigo dependia de um estado `item-cancelado` que não existe mais no formato atual; por isso `[-]` (M1-11) era contado como pendente. O campo `Status:` dos ADRs usa `**Status:**`, com os asterisks depois do dois-pontos — o regex precisou aceitar `Status[\*:]*`.

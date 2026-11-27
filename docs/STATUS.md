@@ -2,7 +2,7 @@
 
 - **Fase atual:** M1 — Compositor core
 - **Gate atual:** G1 (compositor usável no dia a dia com shell placeholder: M1+M2+M3 e HW-01..HW-08 concluídos) — não atingido
-- **Próxima tarefa sugerida:** INF-02
+- **Próxima tarefa sugerida:** INF-04
 - **Em andamento:** nada
 - **Bloqueios:** nenhum
 - **Decisões abertas:** nenhuma ADR em aberto (finais: ADR-000, ADR-001, ADR-003, ADR-004)
