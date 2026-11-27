@@ -1,15 +1,16 @@
-//! Backend DRM/KMS mínimo do Spike S5 (TTY real via libseat).
-//! Desenha uma cor sólida e encaminha libinput para `FwState::process_input_event`.
-//! `unsafe` fica isolado em `fw-drm-sys`.
+//! Backend DRM/KMS + udev com multi-output e hotplug (M1-02).
+//! Desenha as superfícies dos clientes em cada conector conectado e recria/remove
+//! outputs quando o udev notifica mudanças. `unsafe` fica isolado em `fw-drm-sys`.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
 
 use smithay::{
     backend::{
         allocator::{
-            gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
+            gbm::{GbmAllocator, GbmBufferFlags},
             Fourcc,
         },
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface},
@@ -20,55 +21,326 @@ use smithay::{
             gles::GlesRenderer, Bind,
         },
         session::{libseat::LibSeatSession, Event as SessionEvent, Session},
-        udev::{all_gpus, primary_gpu},
+        udev::{all_gpus, primary_gpu, UdevBackend, UdevEvent},
     },
+    output::{Mode as OutputMode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::EventLoop,
-        drm::control::{connector, Device as DrmControlDevice, ModeTypeFlags},
+        drm::control::{
+            connector, crtc, Device as DrmControlDevice, Mode as DrmMode, ModeTypeFlags,
+        },
         input::Libinput,
         rustix::fs::OFlags,
+        wayland_server::backend::GlobalId,
     },
-    utils::DeviceFd,
+    utils::{DeviceFd, Transform},
 };
 
-use crate::CalloopData;
+use crate::{
+    outputs::{self, ConnectorInfo, LogicalOutput, OutputChange, ScaleConfig},
+    CalloopData, FwState,
+};
 
 type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
+
+/// Um output DRM ativo: superfície de scanout, global Wayland e damage tracker.
+struct OutputRuntime {
+    key: String,
+    output: Output,
+    global: GlobalId,
+    surface: Surface,
+    tracker: OutputDamageTracker,
+}
 
 struct DrmRuntime {
     // Mantidos vivos para a ordem correta de drop (DRM master/VT).
     _display: EGLDisplay,
     drm: DrmDevice,
     renderer: GlesRenderer,
-    surface: Surface,
-    tracker: OutputDamageTracker,
+    allocator: GbmAllocator<DrmDeviceFd>,
+    outputs: Vec<(crtc::Handle, OutputRuntime)>,
+    /// Estado lógico usado pelo diff de hotplug (sem recursos reais).
+    logical: Vec<LogicalOutput>,
+    scales: ScaleConfig,
     libinput: Libinput,
     _session: LibSeatSession,
 }
 
-fn draw(runtime: &mut DrmRuntime) -> Result<(), Box<dyn Error>> {
-    let (mut dmabuf, age) = runtime.surface.next_buffer()?;
+/// Dados de hardware necessários para (re)criar a superfície de um conector.
+#[derive(Clone)]
+struct ConnectorSetup {
+    info: ConnectorInfo,
+    connector: connector::Handle,
+    crtc: crtc::Handle,
+    mode: DrmMode,
+}
+
+/// Desenha o output cujo CRTC recebeu o `VBlank` e atende os clientes Wayland.
+fn draw_output(
+    runtime: &mut DrmRuntime,
+    data: &mut CalloopData,
+    crtc_handle: crtc::Handle,
+) -> Result<(), Box<dyn Error>> {
+    let out = runtime
+        .outputs
+        .iter_mut()
+        .find(|(handle, _)| *handle == crtc_handle)
+        .map(|(_, out)| out)
+        .ok_or("VBlank de CRTC sem output associado")?;
+
+    let (mut dmabuf, age) = out.surface.next_buffer()?;
     let result = {
-        let mut framebuffer = runtime.renderer.bind(&mut dmabuf)?;
-        runtime.tracker.render_output(
-            &mut runtime.renderer,
+        let renderer = &mut runtime.renderer;
+        let mut framebuffer = renderer.bind(&mut dmabuf)?;
+        smithay::desktop::space::render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
+            &out.output,
+            renderer,
             &mut framebuffer,
+            1.0,
             usize::from(age),
-            &[] as &[WaylandSurfaceRenderElement<GlesRenderer>],
+            [&data.state.space],
+            &[],
+            &mut out.tracker,
             [0.10, 0.16, 0.24, 1.0],
         )?
     };
-    runtime
-        .surface
+    out.surface
         .queue_buffer(Some(result.sync.clone()), result.damage.cloned(), ())?;
+
+    let output_geometry = data.state.space.output_geometry(&out.output);
+    for window in data.state.space.elements() {
+        // Só notifica janelas que realmente aparecem neste output.
+        if output_geometry.is_some_and(|geometry| {
+            data.state
+                .space
+                .element_geometry(window)
+                .is_some_and(|window_geometry| window_geometry.overlaps(geometry))
+        }) {
+            window.send_frame(
+                &out.output,
+                data.state.start_time.elapsed(),
+                Some(std::time::Duration::ZERO),
+                |_, _| Some(out.output.clone()),
+            );
+        }
+    }
+    data.state.space.refresh();
+    data.state.popups.cleanup();
+    data.display_handle.flush_clients()?;
     Ok(())
 }
 
+/// Consulta o DRM e devolve um setup por conector conectado com CRTC/modo escolhidos.
+fn scan_connectors(runtime: &DrmRuntime) -> Vec<ConnectorSetup> {
+    let handles = match runtime.drm.device_fd().resource_handles() {
+        Ok(handles) => handles,
+        Err(err) => {
+            tracing::warn!("resource_handles falhou no re-scan: {err}");
+            return Vec::new();
+        }
+    };
+    let mut used_crtcs: HashSet<crtc::Handle> = HashSet::new();
+    let mut setups = Vec::new();
+
+    for &handle in handles.connectors() {
+        let info = runtime
+            .drm
+            .device_fd()
+            .get_connector(handle, true)
+            .or_else(|_| runtime.drm.device_fd().get_connector(handle, false));
+        let Ok(info) = info else { continue };
+        if info.state() != connector::State::Connected {
+            continue;
+        }
+        // Prefere o CRTC atual, depois os encoders possíveis e por fim qualquer
+        // CRTC livre — nunca reutiliza um CRTC já associado a outro conector.
+        let crtc_handle = info
+            .current_encoder()
+            .and_then(|encoder| runtime.drm.device_fd().get_encoder(encoder).ok())
+            .and_then(|encoder| encoder.crtc())
+            .into_iter()
+            .chain(info.encoders().iter().filter_map(|encoder| {
+                runtime
+                    .drm
+                    .device_fd()
+                    .get_encoder(*encoder)
+                    .ok()
+                    .and_then(|encoder| encoder.crtc())
+            }))
+            .chain(handles.crtcs().iter().copied())
+            .find(|candidate| !used_crtcs.contains(candidate));
+        let Some(crtc_handle) = crtc_handle else {
+            tracing::warn!("sem CRTC livre para {}", info);
+            continue;
+        };
+        used_crtcs.insert(crtc_handle);
+
+        let mode = match runtime.drm.device_fd().get_modes(handle) {
+            Ok(modes) => modes
+                .iter()
+                .copied()
+                .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+                .or_else(|| modes.into_iter().next()),
+            Err(err) => {
+                tracing::warn!("get_modes falhou para {info}: {err}");
+                None
+            }
+        };
+        let Some(mode) = mode else { continue };
+        let (width, height) = mode.size();
+        let output_mode: OutputMode = mode.into();
+        let size_mm = info.size().unwrap_or((0, 0));
+        let info = ConnectorInfo {
+            key: info.to_string(),
+            width: i32::from(width),
+            height: i32::from(height),
+            refresh: output_mode.refresh,
+            size_mm: (
+                i32::try_from(size_mm.0).unwrap_or(0),
+                i32::try_from(size_mm.1).unwrap_or(0),
+            ),
+        };
+        setups.push(ConnectorSetup {
+            info,
+            connector: handle,
+            crtc: crtc_handle,
+            mode,
+        });
+    }
+    setups
+}
+
+fn create_output(
+    runtime: &mut DrmRuntime,
+    data: &mut CalloopData,
+    setup: &ConnectorSetup,
+    target: &LogicalOutput,
+) -> Result<(), Box<dyn Error>> {
+    let output = Output::new(
+        setup.info.key.clone(),
+        PhysicalProperties {
+            size: setup.info.size_mm.into(),
+            subpixel: Subpixel::Unknown,
+            make: "fast-wayland".into(),
+            model: setup.info.key.clone(),
+        },
+    );
+    let global = output.create_global::<FwState>(&data.display_handle);
+    let mode = OutputMode {
+        size: (setup.info.width, setup.info.height).into(),
+        refresh: setup.info.refresh,
+    };
+    output.change_current_state(
+        Some(mode),
+        Some(Transform::Normal),
+        Some(Scale::Fractional(target.scale)),
+        Some(target.position),
+    );
+    output.set_preferred(mode);
+
+    let drm_surface = runtime
+        .drm
+        .create_surface(setup.crtc, setup.mode, &[setup.connector])?;
+    let formats = runtime
+        .renderer
+        .egl_context()
+        .dmabuf_render_formats()
+        .iter()
+        .copied();
+    let surface = GbmBufferedSurface::new(
+        drm_surface,
+        runtime.allocator.clone(),
+        &[Fourcc::Argb8888, Fourcc::Xrgb8888],
+        formats,
+    )?;
+    let tracker = OutputDamageTracker::from_output(&output);
+    data.state.space.map_output(&output, target.position);
+    runtime.outputs.push((
+        setup.crtc,
+        OutputRuntime {
+            key: setup.info.key.clone(),
+            output,
+            global,
+            surface,
+            tracker,
+        },
+    ));
+    tracing::info!(
+        "output DRM {} criado: {}x{} @ {} mHz, escala {}, posição {:?}",
+        setup.info.key,
+        setup.info.width,
+        setup.info.height,
+        setup.info.refresh,
+        target.scale,
+        target.position
+    );
+    Ok(())
+}
+
+fn destroy_output(runtime: &mut DrmRuntime, data: &mut CalloopData, crtc_handle: crtc::Handle) {
+    let Some(index) = runtime
+        .outputs
+        .iter()
+        .position(|(handle, _)| *handle == crtc_handle)
+    else {
+        return;
+    };
+    let (_, out) = runtime.outputs.remove(index);
+    data.state.space.unmap_output(&out.output);
+    data.display_handle.remove_global::<FwState>(out.global);
+    tracing::info!("output DRM {} removido (hotplug)", out.key);
+}
+
+/// Reconcilia os conectores atuais com o estado lógico; nunca faz panic em
+/// falha de hardware — um output que não pode ser criado é tentado de novo
+/// no próximo evento de hotplug.
+fn rescan_outputs(runtime: &mut DrmRuntime, data: &mut CalloopData) {
+    let setups = scan_connectors(runtime);
+    let connectors: Vec<ConnectorInfo> = setups.iter().map(|s| s.info.clone()).collect();
+    let desired = outputs::desired_state(&connectors, &runtime.scales);
+    let changes = outputs::reconcile(&runtime.logical, &desired);
+    if changes.is_empty() {
+        return;
+    }
+    tracing::info!(
+        "hotplug DRM: {} mudança(s): {:?}",
+        changes.len(),
+        changes.iter().map(OutputChange::key).collect::<Vec<_>>()
+    );
+
+    let refresh: HashSet<String> = changes.iter().map(|c| c.key().to_owned()).collect();
+    // Remove primeiro para liberar CRTCs antes de recriar as superfícies.
+    let to_remove: Vec<crtc::Handle> = runtime
+        .outputs
+        .iter()
+        .filter(|(_, out)| refresh.contains(&out.key))
+        .map(|(handle, _)| *handle)
+        .collect();
+    for crtc_handle in to_remove {
+        destroy_output(runtime, data, crtc_handle);
+    }
+    runtime.logical.retain(|out| !refresh.contains(&out.key));
+
+    for setup in setups.iter().filter(|s| refresh.contains(&s.info.key)) {
+        let Some(target) = desired.iter().find(|out| out.key == setup.info.key) else {
+            continue;
+        };
+        match create_output(runtime, data, setup, target) {
+            Ok(()) => runtime.logical.push(target.clone()),
+            Err(err) => tracing::error!("falha ao criar output {}: {err}", setup.info.key),
+        }
+    }
+}
+
 /// Inicia o backend DRM. Chamado em vez de `winit::init_winit` com `--drm`.
-// Sequência linear de inicialização (libseat → DRM → GBM → EGL → libinput)
+// Sequência linear de inicialização (libseat → DRM → GBM → EGL → libinput → udev)
 // mantida junta para facilitar a auditoria de segurança do TTY.
 #[allow(clippy::too_many_lines)]
-pub fn init_drm(event_loop: &mut EventLoop<CalloopData>) -> Result<(), Box<dyn Error>> {
+pub fn init_drm(
+    event_loop: &mut EventLoop<CalloopData>,
+    data: &mut CalloopData,
+    scales: &ScaleConfig,
+) -> Result<(), Box<dyn Error>> {
     let (mut session, notifier) = LibSeatSession::new()?;
     let seat = session.seat();
     let gpu = primary_gpu(&seat)?
@@ -85,61 +357,13 @@ pub fn init_drm(event_loop: &mut EventLoop<CalloopData>) -> Result<(), Box<dyn E
         OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
     )?;
     let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    let (mut drm, drm_notifier) = DrmDevice::new(drm_fd.clone(), true)?;
-
-    let handles = drm.device_fd().resource_handles()?;
-    let connector_handle = handles
-        .connectors()
-        .iter()
-        .find_map(|handle| {
-            drm.device_fd()
-                .get_connector(*handle, false)
-                .ok()
-                .filter(|info| info.state() == connector::State::Connected)
-                .map(|_| *handle)
-        })
-        .ok_or("nenhum conector conectado")?;
-    let mode = drm
-        .device_fd()
-        .get_modes(connector_handle)?
-        .into_iter()
-        .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .ok_or("modo preferido indisponível")?;
-    let crtc = handles
-        .encoders()
-        .iter()
-        .find_map(|encoder| {
-            drm.device_fd()
-                .get_encoder(*encoder)
-                .ok()
-                .and_then(|info| info.crtc())
-        })
-        .or_else(|| handles.crtcs().iter().copied().next())
-        .ok_or("nenhum CRTC disponível")?;
-
-    let gbm = GbmDevice::new(drm_fd.clone())?;
-    // SAFETY: isolado em fw-drm-sys; gbm vem do DrmDeviceFd com DRM master.
-    let (egl_display, renderer) = fw_drm_sys::init_renderer(gbm.clone())?;
-    // Sem bind do wl_display neste spike: desenhamos apenas cor sólida.
-    let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-    let formats = renderer
-        .egl_context()
-        .dmabuf_render_formats()
-        .iter()
-        .copied();
-    let drm_surface = drm.create_surface(crtc, mode, &[connector_handle])?;
-    let surface = GbmBufferedSurface::new(
-        drm_surface,
-        allocator,
-        &[Fourcc::Argb8888, Fourcc::Xrgb8888],
-        formats,
-    )?;
-    let (width, height) = mode.size();
-    let tracker = OutputDamageTracker::new(
-        (i32::from(width), i32::from(height)),
-        1.0,
-        smithay::utils::Transform::Normal,
+    let (drm, drm_notifier) = DrmDevice::new(drm_fd.clone(), true)?;
+    let gbm = GbmAllocator::new(
+        smithay::backend::allocator::gbm::GbmDevice::new(drm_fd.clone())?,
+        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
     );
+    // SAFETY: isolado em fw-drm-sys; o GbmDevice vem de DrmDeviceFd com DRM master.
+    let (egl_display, renderer) = fw_drm_sys::init_renderer(gbm.as_ref().clone())?;
 
     let mut libinput =
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
@@ -151,21 +375,25 @@ pub fn init_drm(event_loop: &mut EventLoop<CalloopData>) -> Result<(), Box<dyn E
         _display: egl_display,
         drm,
         renderer,
-        surface,
-        tracker,
+        allocator: gbm,
+        outputs: Vec::new(),
+        logical: Vec::new(),
+        scales: scales.clone(),
         libinput: libinput.clone(),
         _session: session,
     }));
 
-    // VBlank: desenha e submete o buffer.
+    // VBlank: desenha e submete o buffer do output correspondente ao CRTC.
     let vblank = Rc::clone(&runtime);
     event_loop
         .handle()
-        .insert_source(drm_notifier, move |event, _, _data| {
-            if let DrmEvent::VBlank(_) = event {
-                if let Err(err) = draw(&mut vblank.borrow_mut()) {
+        .insert_source(drm_notifier, move |event, _, data: &mut CalloopData| {
+            if let DrmEvent::VBlank(crtc_handle) = event {
+                if let Err(err) = draw_output(&mut vblank.borrow_mut(), data, crtc_handle) {
                     tracing::error!("draw DRM falhou: {err}");
                 }
+            } else if let DrmEvent::Error(err) = event {
+                tracing::error!("erro no DRM: {err}");
             }
         })?;
 
@@ -173,7 +401,7 @@ pub fn init_drm(event_loop: &mut EventLoop<CalloopData>) -> Result<(), Box<dyn E
     let session_rt = Rc::clone(&runtime);
     event_loop
         .handle()
-        .insert_source(notifier, move |event, (): &mut (), _data| {
+        .insert_source(notifier, move |event, (), data: &mut CalloopData| {
             let mut rt = session_rt.borrow_mut();
             match event {
                 SessionEvent::PauseSession => {
@@ -183,8 +411,11 @@ pub fn init_drm(event_loop: &mut EventLoop<CalloopData>) -> Result<(), Box<dyn E
                 SessionEvent::ActivateSession => {
                     let _ = rt.libinput.resume();
                     let _ = rt.drm.activate(false);
-                    if let Err(err) = draw(&mut rt) {
-                        tracing::error!("redraw após activate falhou: {err}");
+                    let crtcs: Vec<crtc::Handle> = rt.outputs.iter().map(|(c, _)| *c).collect();
+                    for crtc_handle in crtcs {
+                        if let Err(err) = draw_output(&mut rt, data, crtc_handle) {
+                            tracing::error!("redraw após activate falhou: {err}");
+                        }
                     }
                 }
             }
@@ -193,14 +424,41 @@ pub fn init_drm(event_loop: &mut EventLoop<CalloopData>) -> Result<(), Box<dyn E
     // Teclado/mouse via libinput → handlers existentes do `FwState`.
     event_loop.handle().insert_source(
         LibinputInputBackend::new(libinput),
-        |event, (): &mut (), data| {
+        |event, (), data: &mut CalloopData| {
             data.state.process_input_event(event);
         },
     )?;
 
-    if let Err(err) = draw(&mut runtime.borrow_mut()) {
-        tracing::error!("draw inicial falhou: {err}");
+    // Hotplug: udev notifica novos GPUs/changes/remoções; re-scan de conectores.
+    let udev = UdevBackend::new(&seat)?;
+    let hotplug_rt = Rc::clone(&runtime);
+    let primary_path = gpu.clone();
+    event_loop
+        .handle()
+        .insert_source(udev, move |event, (), data: &mut CalloopData| {
+            if let UdevEvent::Added { path, .. } = &event {
+                if *path != primary_path {
+                    tracing::warn!(
+                        "GPU adicional ignorada (multi-GPU: M9-05): {}",
+                        path.display()
+                    );
+                    return;
+                }
+            }
+            rescan_outputs(&mut hotplug_rt.borrow_mut(), data);
+        })?;
+
+    // Estado inicial: cria um output por conector conectado.
+    rescan_outputs(&mut runtime.borrow_mut(), data);
+    let crtcs: Vec<crtc::Handle> = runtime.borrow().outputs.iter().map(|(c, _)| *c).collect();
+    for crtc_handle in crtcs {
+        if let Err(err) = draw_output(&mut runtime.borrow_mut(), data, crtc_handle) {
+            tracing::error!("draw inicial falhou: {err}");
+        }
     }
-    tracing::info!("backend DRM pronto; Ctrl+Alt+Shift+Esc encerra, watchdog ativo");
+    tracing::info!(
+        "backend DRM pronto ({} output(s)); Ctrl+Alt+Shift+Esc encerra, watchdog ativo",
+        runtime.borrow().outputs.len()
+    );
     Ok(())
 }

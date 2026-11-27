@@ -43,7 +43,8 @@ M0-06|Spike S3: holes, oclusão e hit-test com 3 janelas|cargo run -p fw-composi
 M0-07|Spike S4: transação de geometria (ack) em arrasto contínuo|cargo run -p fw-compositor -- --geometry-test ./target/debug/fw-shell-host gnome-calculator|M0-06; logs request/ack/apply e latência; captura em câmera lenta pendente
 M0-08|Spike S5: DRM/KMS + libseat + libinput no TTY|fw run|TTY real; SSH de outra máquina OU Ctrl+Alt+Shift+Esc + watchdog (M1-09)
 M0-09|Spike S6: soak de 30 min do shell B (host separado)|scripts/soak-m0-09.sh 1800|30 min sem interferir na máquina; comparar com A (WPE embutido, não implementada)
-M1-02|Hotplug de monitor, multi-output, escala fracionária|fw run + conectar/desconectar monitores|múltiplas saídas físicas; sem crash
+M1-02a|Simulação determinística de hotplug/escala (sem GPU/TTY)|RUST_LOG=info target/debug/fw-compositor --output-test|nenhum; verifica adições/remoções, layout e escala fracionária
+M1-02b|Multi-output/hotplug real em TTY|cargo run -p fw-compositor -- --drm --watchdog-seconds=30 e conectar/desconectar monitores|TTY real; SSH ou Ctrl+Alt+Shift+Esc + watchdog; conferir logs "hotplug DRM" e "output DRM ... criado/removido", sem panic
 M1-09|Sessão systemd --user via display manager|fw install-session + login no GDM/SDDM/greetd|unidade systemd e .desktop instaladas; caminho de escape testado
 M5-06|Gate G2: north-star-demo em hardware real|fw run (examples/north-star-demo)|G2; demonstração gravada no JOURNAL
 W11-15|Gate G3: uso diário do examples/win11 por uma semana|fw run (examples/win11) por 7 dias|todas as tarefas W11; lista de bugs zerada ou registrada
