@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · humano+@opencode · M0-08
+- Entregue: watchdog (heartbeat + limite absoluto), atalho `Ctrl+Alt+Shift+Esc`, backend DRM/KMS mínimo via libseat/GBM/EGL/GLES e libinput reaproveitando os handlers do spike; `fw-drm-sys` isola o único `unsafe` com comentário `SAFETY`.
+- Correção de trixie: não existe grupo `seat`; `seatd` roda como root/logind e o acesso a `/dev/input` é pelo grupo `input`. Documentado em `docs/tty-test.md`.
+- Evidência real (humano, TTY): tela azul sólida desenhada, atalho encerrou com código 0 e voltou ao prompt, `--watchdog-seconds=10` encerrou sozinho com código 70.
+- Decisão: sem SSH, o par atalho+watchdog (mais troca de VT pelo kernel) satisfaz a regra de segurança do AGENTS.md.
+- Limitação: o spike DRM desenha apenas cor sólida — clientes xdg no TTY ficam para M1/M2.
+
 ### 2026-11-26 · @opencode · M0-09
 - Entregue: `scripts/soak-m0-09.sh` (build + 1800 s de compositor/shell + relatório RSS/FPS/problemas) e ADR-001 com tabela comparativa B×A e decisão de manter B.
 - Evidência: soak iniciado mas interrompido por decisão humana após ~10 min (582 amostras): RSS mediana 240 MB, pico 293 MB; FPS mediana 60; zero WARN/ERROR. Latência de 51,8 ms vem da M0-07.
