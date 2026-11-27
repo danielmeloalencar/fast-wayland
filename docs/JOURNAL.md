@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-09 — fatia vertical (ponte provada)
+- Entregue: página HTML/JS pura (sem SDK) decorando a janela `foot` sobre a ponte IPC real: moldura com `<div data-fw-hole>`, barra com botões `close`/`minimize`/`maximize` e arrasto que envia `move` por deltas. A página recebe `snapshot`/`patch` reais e recalcula os buracos a cada geometria.
+- Descoberto: (1) mensagens que chegam antes do registro do listener no JS eram perdidas — o bridge agora bufferiza no Rust e a página sinaliza `ready`; (2) `const window = clientWindow()` sombreava o global `window` e impedia `window.fw.command` — renomeado para `client`; (3) o snapshot precisa ser re-sincronizado ao conectar (`sync_model()`) para incluir janelas mapeadas antes do shell.
+- Evidência: `RUST_LOG=info timeout 14s ./target/debug/fw-compositor --watchdog-seconds=9 foot ./target/debug/fw-shell-host` → `IPC: comando focus/maximize/move/maximize aceito`, `bridge JS pronto: 3 mensagem(ns) repassada(s)`, `bridge JS → IPC: ok {focused} | demo: max/move/restore ok`, `fatia vertical (moldura DOM): false|foot|696px`, `holes: 2 região(ões)`, sem crash. `scripts/check.sh` verde.
+- **R1 (geometria):** mitigado nesta fatia porque a moldura segue as geometrias do modelo e o `move` é autoridade do Rust (sem carreira DOM↔janela); a transação ADR-003 (`setGeometry`+ack) ainda precisa ser integrada em M3-04 antes de arrasto de bordas/M5-02. **R2 (alpha/input):** validado — alpha do WebKit preservado, `holes` gera input region e o hit-test no compositor entrega o buraco ao cliente (M3-03); o shell não travou nem derrubou o compositor.
+- Limitação: captura de tela em TTY para provar visualmente a oclusão continua em HW-09; a demonstração foi aninhada (winit) na máquina NVIDIA real.
+
 ### 2026-11-27 · @opencode · M3-03
 - Entregue: buracos em produção (ADR-004). A página `fw://hello` mede os retângulos visíveis com `getBoundingClientRect()` e envia `holes` por IPC; o compositor guarda as regiões, ecoa para o shell aplicar `set_input_region` no GDK e usa hit-test com buracos (`surface_under_with_holes`/`window_under_with_holes`) para ponteiro e foco. Módulo puro `holes.rs` com testes de fronteira.
 - Descoberto: `"#close"` dentro da string bruta `r#"..."#` do HTML encerrava a string Rust precocemente — trocado por aspas simples no JS.
