@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-06
+- Entregue: estado `persisted`/`shared` autoritativo no compositor (`persist.rs`), gravado atomicamente em `$XDG_STATE_HOME/fast-wayland/state.json`. Comandos `set_persisted`/`set_shared` validados geram eventos broadcast; cada shell recebe os mapas completos ao conectar. ADR-006 e spec §3 atualizadas.
+- Evidência: sonda IPC Python sobre `--protocol-test`: `set_persisted {theme:dark}` aceito, arquivo gravado; após watchdog (crash simulado) e reinício, evento `persisted {"theme":"dark"}` foi entregue. 47 testes no bin; `scripts/check.sh` verde.
+- Próximo: M4-05 substitui o `localStorage` provisório dos hooks pelos eventos confirmados.
+
 ### 2026-11-27 · @opencode · M3-02
 - Entregue: supervisor do shell host (`--shell-host=PATH`/`FW_SHELL_HOST`). Timer calloop de 200 ms com `try_wait`, backoff 200/400/800/1000 ms e detecção de hang por 10 s sem heartbeat IPC. Somente o host é relançado; clientes seguem vivos.
 - Descoberto: `pkill -f` com o caminho do binário também casava com o próprio comando shell — usar o PID exato do log.
