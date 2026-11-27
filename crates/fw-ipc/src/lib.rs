@@ -9,6 +9,8 @@
 //! sincrono e testável com `Cursor`.
 
 mod codec;
+#[cfg(test)]
+mod export;
 mod message;
 
 pub use codec::{read_frame, write_frame, Codec};
