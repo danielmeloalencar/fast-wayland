@@ -82,6 +82,11 @@ pub enum Command {
     CycleFocus {
         direction: String,
     },
+    SetPermissions {
+        launch: Vec<String>,
+        power: bool,
+        lock: bool,
+    },
 }
 
 impl Command {
@@ -104,6 +109,7 @@ impl Command {
             Self::SetUrgent { .. } => "set_urgent",
             Self::SetAlwaysOnTop { .. } => "set_always_on_top",
             Self::CycleFocus { .. } => "cycle_focus",
+            Self::SetPermissions { .. } => "set_permissions",
         }
     }
 }
@@ -117,6 +123,7 @@ pub enum CommandError {
     InvalidRange(&'static str),
     WindowNotFound(String),
     WorkspaceNotFound(String),
+    PermissionDenied(String),
 }
 
 impl std::fmt::Display for CommandError {
@@ -128,6 +135,7 @@ impl std::fmt::Display for CommandError {
             Self::InvalidRange(field) => write!(f, "valor fora do intervalo: {field}"),
             Self::WindowNotFound(id) => write!(f, "janela não encontrada: {id}"),
             Self::WorkspaceNotFound(id) => write!(f, "workspace não encontrado: {id}"),
+            Self::PermissionDenied(reason) => write!(f, "permissão negada: {reason}"),
         }
     }
 }
@@ -179,6 +187,9 @@ fn unsigned(args: &Value, key: &'static str, max: u64) -> Result<u32, CommandErr
 }
 
 /// Converte `name` + `args` num comando tipado e validado.
+// Tabela de comandos do protocolo: manter todos os nomes juntos facilita a
+// auditoria da superfície IPC.
+#[allow(clippy::too_many_lines)]
 pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> {
     let id = || string(args, "id", MAX_ID);
     match name {
@@ -278,6 +289,14 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
             }
             Ok(Command::CycleFocus { direction })
         }
+        "set_permissions" | "setPermissions" => {
+            let set = crate::permissions::PermissionSet::from_args(args);
+            Ok(Command::SetPermissions {
+                launch: set.launch,
+                power: set.power,
+                lock: set.lock,
+            })
+        }
         other => Err(CommandError::UnknownCommand(other.to_owned())),
     }
 }
@@ -312,8 +331,26 @@ impl FwState {
     /// Valida e aplica um comando, devolvendo o resultado serializado.
     #[allow(clippy::too_many_lines)]
     pub fn dispatch_command(&mut self, name: &str, args: &Value) -> Result<Value, CommandError> {
+        // Checa o nome bruto ANTES do parser: comandos ainda não implementados
+        // (ex.: `launch`) também devem ser recusados por permissão.
+        if let Some(reason) = self.permissions.check(name, args) {
+            return Err(CommandError::PermissionDenied(reason));
+        }
         let command = parse_command(name, args)?;
         tracing::debug!("comando {} recebido", command.name());
+        if let Command::SetPermissions {
+            launch,
+            power,
+            lock,
+        } = &command
+        {
+            self.permissions = crate::permissions::PermissionSet {
+                launch: launch.clone(),
+                power: *power,
+                lock: *lock,
+            };
+            return Ok(json!({"permissions": true}));
+        }
         // Estado persistido não depende de janela: tratado antes da lookup.
         if let Command::SetPersisted { key, value } = &command {
             self.set_persisted(key, value)
@@ -346,7 +383,7 @@ impl FwState {
             | Command::SetUrgent { id, .. }
             | Command::SetAlwaysOnTop { id, .. } => id.clone(),
             Command::SetPersisted { key, .. } | Command::SetShared { key, .. } => key.clone(),
-            Command::CycleFocus { .. } => String::new(),
+            Command::CycleFocus { .. } | Command::SetPermissions { .. } => String::new(),
         };
         let window = self
             .window_by_id(&id)
@@ -478,7 +515,8 @@ impl FwState {
             // Já tratados no início de `dispatch_command` (não dependem de janela).
             Command::SetPersisted { .. }
             | Command::SetShared { .. }
-            | Command::CycleFocus { .. } => Ok(json!({})),
+            | Command::CycleFocus { .. }
+            | Command::SetPermissions { .. } => Ok(json!({})),
         }
     }
 
@@ -668,6 +706,21 @@ mod tests {
             }
             .name(),
             "set_geometry"
+        );
+    }
+
+    #[test]
+    fn parses_permissions() {
+        assert_eq!(
+            parse_command(
+                "set_permissions",
+                &json!({"launch": ["foot", "*.desktop"], "power": true, "lock": false})
+            ),
+            Ok(Command::SetPermissions {
+                launch: vec!["foot".into(), "*.desktop".into()],
+                power: true,
+                lock: false,
+            })
         );
     }
 

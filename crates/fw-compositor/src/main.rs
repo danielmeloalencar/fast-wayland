@@ -16,6 +16,7 @@ mod ipc;
 mod keybinds;
 mod model;
 mod outputs;
+mod permissions;
 mod persist;
 mod shell_supervisor;
 mod state;

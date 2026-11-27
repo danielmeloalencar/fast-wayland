@@ -151,6 +151,8 @@ pub struct FwState {
     pub urgent_windows: HashSet<String>,
     /// Janelas que devem ficar acima das demais (M5-04).
     pub always_on_top: HashSet<String>,
+    /// Allowlist do manifesto `fw.config.ts` (M2-07).
+    pub permissions: crate::permissions::PermissionSet,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -324,6 +326,7 @@ impl FwState {
             saved_geometry: HashMap::new(),
             urgent_windows: HashSet::new(),
             always_on_top: HashSet::new(),
+            permissions: crate::permissions::PermissionSet::default(),
         })
     }
 

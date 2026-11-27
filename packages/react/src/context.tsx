@@ -43,6 +43,12 @@ export namespace Shell {
     if (!resolved) {
       throw new Error("Shell.mount: cliente IPC ausente (window.__fwClient)");
     }
+    const manifest = (window as unknown as { __fwConfig?: { permissions?: unknown } }).__fwConfig;
+    if (manifest?.permissions) {
+      void resolved
+        .command("set_permissions", manifest.permissions as Record<string, unknown>)
+        .catch(() => {});
+    }
     const container = document.getElementById("root");
     if (!container) throw new Error("Shell.mount: elemento #root não encontrado");
     createRoot(container).render(<Shell client={resolved}>{element}</Shell>);
