@@ -523,6 +523,11 @@ impl FwState {
                 toplevel.send_pending_configure();
             }
         }
+        // ADR-001: o shell é sempre o último plano desenhado, mesmo depois de
+        // focar um cliente (senão a decoração DOM some atrás do cliente).
+        if let Some(shell) = self.shell_window.clone() {
+            self.space.raise_element(&shell, false);
+        }
     }
 
     /// Janela cliente atualmente focada (antes da captura do shell).

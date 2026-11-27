@@ -69,7 +69,6 @@ const HTML: &str = r#"<!doctype html>
   let state = { windows: {}, workspaces: {}, outputs: {}, urgency: {} };
   let frameId = null;
   let tested = false;
-  let drag = null;
   const $ = (id) => document.getElementById(id);
   const clientWindow = () => Object.values(state.windows || {})
     .find((window) => window.app_id !== SHELL_APP_ID && !window.minimized);
@@ -126,6 +125,7 @@ const HTML: &str = r#"<!doctype html>
     });
   }
 
+  let lastHoles = '';
   function sendHoles() {
     const rects = ['panel', 'bar'].map((id) => {
       const element = $(id);
@@ -134,6 +134,9 @@ const HTML: &str = r#"<!doctype html>
       return { x: Math.round(r.left), y: Math.round(r.top),
                width: Math.round(r.width), height: Math.round(r.height) };
     }).filter((rect) => rect && rect.width > 0 && rect.height > 0);
+    const encoded = JSON.stringify(rects);
+    if (encoded === lastHoles) return;
+    lastHoles = encoded;
     if (rects.length) window.fw.holes('main', rects);
   }
 
@@ -184,21 +187,12 @@ const HTML: &str = r#"<!doctype html>
     if (!frameId || !state.windows[frameId]) return;
     window.fw.command('maximize', { id: frameId, enabled: !state.windows[frameId].maximized });
   });
+  // Arrasto feito pelo compositor (grab): evita ida-e-volta por comando a
+  // cada pointermove e mantém moldura/superfície alinhadas.
   $('bar').addEventListener('pointerdown', (event) => {
     if (event.target.closest('button') || !frameId) return;
-    drag = { x: event.clientX, y: event.clientY };
-    $('bar').setPointerCapture(event.pointerId);
+    window.fw.command('start_move', { id: frameId });
   });
-  $('bar').addEventListener('pointermove', (event) => {
-    if (!drag || !frameId) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    drag = { x: event.clientX, y: event.clientY };
-    if (dx || dy) moveFrameBy(dx, dy);
-  });
-  const endDrag = () => { drag = null; };
-  $('bar').addEventListener('pointerup', endDrag);
-  $('bar').addEventListener('pointercancel', endDrag);
   window.addEventListener('load', () => setTimeout(sendHoles, 300));
   window.addEventListener('resize', sendHoles);
   render();
@@ -274,13 +268,6 @@ fn log_measurements(window: &gtk4::ApplicationWindow) {
     glib::timeout_add_local(Duration::from_secs(1), move || {
         let total = meter.replace(0);
         tracing::info!("FPS (frame clock): {total} frames/s");
-        glib::ControlFlow::Continue
-    });
-    let weak = window.downgrade();
-    glib::timeout_add_local(Duration::from_millis(16), move || {
-        if let Some(window) = weak.upgrade() {
-            window.queue_draw();
-        }
         glib::ControlFlow::Continue
     });
     glib::timeout_add_local(Duration::from_secs(1), || {
