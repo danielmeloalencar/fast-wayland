@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-05
+- Entregue: política de foco/z-order centralizada (`FwState::focus_window`/`clear_focus`; nova janela sobe e ganha foco), `XdgActivationState` com validação de token (<10 s) e serial de input, `PointerConstraintsState` (ativa constraint só na superfície focada), `RelativePointerManagerState` e o braço `InputEvent::PointerMotion` em `process_input_event`; flags `--relative-test` e token externo sintético no `--selftest`.
+- Descoberto: Smithay 0.7 não tem `RelativePointerState` nem `send_relative_motion` públicos — o envio é automático por `PointerHandle::relative_motion`. Só libinput/DRM produz `PointerMotion`; winit emite apenas `PointerMotionAbsolute`, então `fw dev` não exercita o caminho relativo sem teste sintético. `xdg-activation` em 0.7 usa `create_external_token(XdgActivationTokenData)` (não `create_token`) e tokens não são removidos automaticamente — o compositor deve chamar `remove_token`.
+- Evidência: `--selftest --relative-test --watchdog-seconds=6 foot` → protocolos registrados, `foco aplicado` na abertura e no selftest, `xdg-activation: ativando ... (token ...)`, 3× `relative motion sintético: (12,-4)`, sem panic. Pedido real do `gnome-calculator` recusado por serial inválido (sem input na sessão aninhada) — validação funcionando. `check.sh` verde.
+- Decisão: nenhuma ADR nova. `hw-test.sh` ganhou M1-05 (jogo/Blender em TTY) e M1-05b (validação sintética).
+- Limitação: nenhum cliente com pointer-lock no ambiente; captura real de mouse e constraints precisam de TTY/jogo (M1-05 em `hw-test.sh`).
+- Próximo: M1-06 (clipboard, primary selection e drag-and-drop).
+
 ### 2026-11-27 · @opencode · M1-04
 - Entregue: `xdg-decoration` SSD (`XdgDecorationState`/`XdgDecorationHandler`), configure inicial antes do primeiro commit, estados maximize/unmaximize/fullscreen/unfullscreen/minimize com `ToplevelState`+bounds, popup `unconstrain` com `send_pending_configure` e `reposition_request` com `send_repositioned`, popup grabs com `PopupKeyboardGrab`/`PopupPointerGrab`, e `--xdg-test` (sequência de estados + resize 640×480 com ack medido no commit).
 - Descoberto: no Smithay 0.7 os métodos são `maximize_request`/`fullscreen_request` (não `request_*`) e os defaults só reenviam configure — sem `with_pending_state` o cliente nunca fica sabendo que foi maximizado. `minimize` não é um `xdg_toplevel::State`: é política do compositor (aqui: unmap do `Space`). O ack do resize xdg (`ack_configure` + commit) é distinto do ack do ADR-003 (IPC JS). Firefox só entrou no compositor com `-no-remote --profile` isolado e `WAYLAND_DISPLAY` explícito (havia instância na GNOME).
