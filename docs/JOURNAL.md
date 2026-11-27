@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-03
+- Entregue: `scripts/bootstrap-trixie.sh`, crate `fw-cli` com `fw doctor` (std puro, 3 testes) e `docs/adr/ADR-000-ambiente.md` com `apt-cache policy` real e hardware medido; `ARCHITECTURE.md` §2 e `status.sh` atualizados.
+- Descoberto: WebKitGTK 6.0 é `libwebkitgtk-6.0-4/-dev` (2.52.6 instalado, 2.54.3 em `stable-security`); WPE 2.0 é `libwpewebkit-2.0-1/-dev` 2.48.3; `clippy` no apt chama-se `rust-clippy`; **pnpm não tem pacote Debian** (usar npm).
+- Decisão: WebKitGTK 6.0 permanece o padrão (hipótese B); WPE fica como plano B para M0-09; diferença 2.52.6→2.54.3 a observar nas medições de alpha.
+- Evidência: `apt-get -s` simulou 150 pacotes sem erros; `cargo run -p fw-cli -- doctor` imprimiu diagnóstico completo (RTX 3060 / NVIDIA 550.163.01); `bash scripts/check.sh` → `All checks passed ✓`.
+- Limitação: instalação real em trixie limpa não executada nesta máquina (sudo exige senha e a sessão usa WebKitGTK); validar em VM no decorrer dos spikes.
+- Pendente: M0-04 (Spike S1).
+
 ### 2026-11-26 · @opencode · M0-02
 - Entregue: `scripts/status.sh` (gera `docs/STATUS.md` a partir de `docs/ROADMAP.md`) e `scripts/hw-test.sh` (inventário de testes de hardware, sem execução automática).
 - Decisão: STATUS só é gerado a partir do ROADMAP; a sugestão de próxima tarefa fica restrita à fase atual para não pular marcos quando a fase está bloqueada. `FW_ROADMAP`/`FW_STATUS` permitem testar a geração com cópias.
