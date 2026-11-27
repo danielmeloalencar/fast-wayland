@@ -6,11 +6,11 @@ use std::collections::HashSet;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::{
         keyboard::FilterResult,
-        pointer::{AxisFrame, ButtonEvent, MotionEvent},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     },
     utils::SERIAL_COUNTER,
 };
@@ -42,6 +42,7 @@ impl FwState {
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
+                self.last_input_serial = Some(serial);
                 let time = Event::time_msec(&event);
                 let raw_key = event.key_code();
                 let key_code: u32 = raw_key.into();
@@ -94,6 +95,7 @@ impl FwState {
             }
             InputEvent::PointerButton { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
+                self.last_input_serial = Some(serial);
                 let button = event.button_code();
                 let button_state = event.state();
 
@@ -163,6 +165,21 @@ impl FwState {
                     pointer.axis(self, frame);
                     pointer.frame(self);
                 }
+            }
+            InputEvent::PointerMotion { event, .. } => {
+                // Movimento relativo (libinput/DRM): o Smithay converte para o
+                // espaço do cliente e entrega aos objects wp_relative_pointer.
+                let Some(pointer) = self.seat.get_pointer() else {
+                    return;
+                };
+                let motion = RelativeMotionEvent {
+                    delta: event.delta(),
+                    delta_unaccel: event.delta_unaccel(),
+                    utime: event.time(),
+                };
+                let under = self.surface_under(pointer.current_location());
+                pointer.relative_motion(self, under, &motion);
+                pointer.frame(self);
             }
             _ => {}
         }

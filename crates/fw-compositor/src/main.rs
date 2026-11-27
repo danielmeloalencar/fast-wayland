@@ -53,6 +53,7 @@ fn usage() {
     println!("  --holes-test      executa hit-test programático após 2 s");
     println!("  --geometry-test   10 ciclos setGeometry/ack com medição de latência");
     println!("  --xdg-test        max/min/fullscreen + resize xdg com ack (cliente real)");
+    println!("  --relative-test   envia movimento relativo sintético ao ponteiro");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -150,11 +151,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut holes_test = false;
     let mut geometry_test = false;
     let mut xdg_test = false;
+    let mut relative_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
         "--geometry-test",
         "--xdg-test",
+        "--relative-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -162,7 +165,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--selftest" => selftest = true,
                 "--holes-test" => holes_test = true,
                 "--geometry-test" => geometry_test = true,
-                _ => xdg_test = true,
+                "--xdg-test" => xdg_test = true,
+                _ => relative_test = true,
             }
         }
     }
@@ -199,6 +203,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .insert_source(timer, |_, (): &mut (), data| {
                 data.state.focus_first_window();
                 data.state.move_first_window(40, 30);
+                data.state.send_test_activation();
                 TimeoutAction::Drop
             })
         {
@@ -272,6 +277,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar teste xdg: {err}");
+        }
+    }
+
+    if relative_test {
+        let timer = Timer::from_duration(std::time::Duration::from_millis(2000));
+        let mut step = 0u32;
+        if let Err(err) = event_loop
+            .handle()
+            .insert_source(timer, move |_, (): &mut (), data| {
+                data.state.send_test_relative_motion(12.0, -4.0);
+                step += 1;
+                if step < 3 {
+                    TimeoutAction::ToDuration(std::time::Duration::from_millis(500))
+                } else {
+                    TimeoutAction::Drop
+                }
+            })
+        {
+            tracing::error!("falha ao agendar teste relativo: {err}");
         }
     }
 
