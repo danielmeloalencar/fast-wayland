@@ -97,6 +97,7 @@ fn usage() {
     println!("  --shell-host=PATH lança e reinicia automaticamente o fw-shell-host (M3-02)");
     println!("  --keybind-test    injeta Super+3/7/9 e mostra eventos/workspace (M2-05)");
     println!("  --grab-test       sintetiza start_move/update/end e eventos grab (M5-02)");
+    println!("  --csd-test        sintetiza arrasto do headerbar de janela CSD (M5-02)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -389,6 +390,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut command_test = false;
     let mut keybind_test = false;
     let mut grab_test = false;
+    let mut csd_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -402,6 +404,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--command-test",
         "--keybind-test",
         "--grab-test",
+        "--csd-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -417,6 +420,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--damage-test" => damage_test = true,
                 "--keybind-test" => keybind_test = true,
                 "--grab-test" => grab_test = true,
+                "--csd-test" => csd_test = true,
                 _ => command_test = true,
             }
         }
@@ -609,6 +613,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar command-test: {err}");
+        }
+    }
+
+    if csd_test {
+        let timer = Timer::from_duration(Duration::from_millis(2000));
+        let mut step = 0usize;
+        let mut start = (0.0, 0.0);
+        if let Err(err) =
+            event_loop
+                .handle()
+                .insert_source(timer, move |_, (), data: &mut CalloopData| {
+                    match step {
+                        0 => {
+                            if let Some(window) = data.state.first_csd_window() {
+                                let geometry = data
+                                    .state
+                                    .space
+                                    .element_geometry(&window)
+                                    .unwrap_or_default();
+                                start = (
+                                    f64::from(geometry.loc.x + 20),
+                                    f64::from(geometry.loc.y + 12),
+                                );
+                                data.state.arm_csd_drag(&window, start.into());
+                                tracing::info!("csd-test: arrasto armado em {:?}", start);
+                            } else {
+                                tracing::warn!("csd-test: nenhuma janela CSD encontrada");
+                            }
+                        }
+                        1 => {
+                            let moved = (start.0 + 24.0, start.1 + 8.0);
+                            data.state.update_csd_drag(moved.into());
+                            if data.state.grab.is_some() {
+                                data.state.update_grab(moved.into());
+                            }
+                        }
+                        2 => {
+                            data.state.cancel_csd_drag();
+                            data.state.end_grab();
+                            tracing::info!("csd-test: ciclo concluído");
+                        }
+                        _ => {}
+                    }
+                    step += 1;
+                    if step <= 2 {
+                        TimeoutAction::ToDuration(Duration::from_millis(300))
+                    } else {
+                        TimeoutAction::Drop
+                    }
+                })
+        {
+            tracing::error!("falha ao agendar csd-test: {err}");
         }
     }
 

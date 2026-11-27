@@ -167,6 +167,8 @@ pub struct FwState {
     pub app_index: Vec<crate::apps::AppEntry>,
     /// Canal de saída IPC: eventos de input são enviados na hora (sem timer).
     pub ipc_out: Option<Sender<Vec<u8>>>,
+    /// Fallback de arrasto para janelas CSD que não emitem `xdg_toplevel.move`.
+    pub csd_drag_candidate: Option<(Window, Point<f64, Logical>)>,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -345,6 +347,7 @@ impl FwState {
             focus_before_capture: None,
             app_index: crate::apps::load_index(),
             ipc_out: None,
+            csd_drag_candidate: None,
         })
     }
 
@@ -1231,6 +1234,60 @@ impl FwState {
         toplevel.send_configure();
         tracing::info!("geometria restaurada: {:?}", saved.size);
         self.invalidate();
+    }
+
+    /// Primeira janela cliente CSD (para testes de arrasto do headerbar).
+    pub fn first_csd_window(&self) -> Option<Window> {
+        self.space
+            .elements()
+            .find(|window| {
+                self.is_csd_window(window) && self.shell_window.as_ref() != Some(*window)
+            })
+            .cloned()
+    }
+
+    /// Janela sem negociação de decoração é CSD (desenha a própria barra).
+    pub fn is_csd_window(&self, window: &Window) -> bool {
+        let Some(toplevel) = window.toplevel() else {
+            return false;
+        };
+        let mode = with_states(toplevel.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| data.lock().ok().map(|guard| guard.current.decoration_mode))
+        })
+        .flatten();
+        !matches!(mode, Some(Mode::ServerSide))
+    }
+
+    /// Registra um possível arrasto na faixa superior de uma janela CSD.
+    pub fn arm_csd_drag(&mut self, window: &Window, pointer: Point<f64, Logical>) {
+        let geometry = self.space.element_geometry(window).unwrap_or_default();
+        let local_y = pointer.y - f64::from(geometry.loc.y);
+        if self.is_csd_window(window) && (0.0..=48.0).contains(&local_y) {
+            self.csd_drag_candidate = Some((window.clone(), pointer));
+        }
+    }
+
+    /// Converte o candidato em grab após ultrapassar o limiar de 4 px.
+    pub fn update_csd_drag(&mut self, pointer: Point<f64, Logical>) {
+        let Some((window, start)) = self.csd_drag_candidate.clone() else {
+            return;
+        };
+        if self.grab.is_some() {
+            self.csd_drag_candidate = None;
+            return;
+        }
+        if (pointer.x - start.x).abs() > 4.0 || (pointer.y - start.y).abs() > 4.0 {
+            self.begin_grab(window, None, start);
+            self.csd_drag_candidate = None;
+        }
+    }
+
+    /// Cancela um candidato de arrasto CSD (botão solto sem movimento).
+    pub fn cancel_csd_drag(&mut self) {
+        self.csd_drag_candidate = None;
     }
 
     /// Inicia um grab de mover/redimensionar (M5-02).
