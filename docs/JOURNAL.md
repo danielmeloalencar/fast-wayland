@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · botões CSD e alinhamento da moldura
+- O fallback de arrasto CSD interceptava toda a faixa superior, engolindo cliques em min/max/fechar/menu do GNOME Calculator. Agora só arma o drag na faixa **central** do headerbar (80 px descritos à esquerda e 140 px à direita ficam livres para os botões do cliente).
+- A moldura passou a usar `transform: translate(...)` em vez de `left/top`, evitando reflow a cada `pointermove`; voltou também a correção autoritativa via evento `window:grab` (geometria real aplicada pelo compositor) para eliminar divergência acumulada.
+- Evidência: `scripts/check.sh` verde; log da fatia vertical agora reporta o `transform` aplicado.
+- **Validação visual pendente:** botões da Calculadora, e `foot`/moldura sem diferença de posição.
+
 ### 2026-11-27 · @opencode · padrão Domicile adaptado ao WebKit
 - Analisado `domicile-engine` (`packages/manganese-window-management/src/floating/useFloatDrag.ts`): o Chromium é o compositor, a janela nativa é um elemento DOM, e o arrasto guarda `box` + `from` no `pointerdown`, aplica `box + delta` direto no DOM a cada `pointermove` ouvido no `window` (com `setPointerCapture`), sem roundtrip IPC.
 - Adaptado ao nosso modelo sem trocar WebKit por Chrome: a página `fw://hello` agora faz exatamente isso (caixa/origem fixas, `pointermove` no `window`, `positionFrame` imediato) e envia `start_move` ao compositor, que aplica a mesma caixa direto (`ActiveGrab::immediate`). Grabs interativos não usam mais ack ADR-003; `setGeometry` discreto continua transacional.
