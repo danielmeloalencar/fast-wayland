@@ -1,7 +1,7 @@
 # STATUS (gerado por scripts/status.sh a partir de docs/ROADMAP.md — não editar à mão)
 
 - **Fase atual:** M1 — Compositor core
-- **Gate atual:** v1.0 (M8+M9) () — não atingido
+- **Gate atual:** -  (arquitetura congelada) — não atingido
 - **Próxima tarefa sugerida:** M1-01
 - **Em andamento:** nada
 - **Bloqueios:** nenhum
