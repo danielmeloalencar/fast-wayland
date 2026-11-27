@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gtk4::cairo::{RectangleInt, Region};
+use gtk4::gio::prelude::ApplicationExt;
 use gtk4::glib;
 use gtk4::prelude::*;
 use webkit6::prelude::*;
@@ -45,27 +46,55 @@ fn rss_kb() -> Option<u64> {
     })
 }
 
+/// Retângulos visíveis recebidos do compositor (`--regions=x,y,w,h;...`).
+/// O complemento são os buracos, onde o ponteiro deve passar aos clientes.
+fn parse_regions() -> Vec<RectangleInt> {
+    let fallback = vec![
+        RectangleInt::new(24, 24, 420, 90),
+        RectangleInt::new(800, 600, 160, 48),
+    ];
+    let Some(arg) = std::env::args().find(|arg| arg.starts_with("--regions=")) else {
+        return fallback;
+    };
+    let parsed: Vec<RectangleInt> = arg["--regions=".len()..]
+        .split(';')
+        .filter_map(|part| {
+            let values: Vec<i32> = part
+                .split(',')
+                .filter_map(|value| value.parse().ok())
+                .collect();
+            match values.as_slice() {
+                [x, y, w, h] => Some(RectangleInt::new(*x, *y, *w, *h)),
+                _ => None,
+            }
+        })
+        .collect();
+    if parsed.is_empty() {
+        fallback
+    } else {
+        parsed
+    }
+}
+
 /// Input region: apenas os retângulos visíveis capturam ponteiro; o resto passa
 /// para os clientes (equivalente ao `wl_surface.set_input_region` do compositor).
-fn install_input_region(window: &gtk4::ApplicationWindow) {
+fn install_input_region(window: &gtk4::ApplicationWindow, rects: &[RectangleInt]) {
     let Some(surface) = window.surface() else {
         tracing::warn!("surface GDK indisponível; input region não aplicada");
         return;
     };
     let region = Region::create();
-    let panel = RectangleInt::new(24, 24, 420, 90);
-    let opaque = RectangleInt::new(800, 600, 160, 48);
-    if let Err(err) = region
-        .union_rectangle(&panel)
-        .and_then(|()| region.union_rectangle(&opaque))
-    {
-        tracing::warn!("falha ao construir input region: {err}");
-        return;
+    for rect in rects {
+        if let Err(err) = region.union_rectangle(rect) {
+            tracing::warn!("falha ao construir input region: {err}");
+            return;
+        }
     }
     surface.set_input_region(&region);
     let gdk_display = gtk4::prelude::WidgetExt::display(window);
     tracing::info!(
-        "set_input_region: 2 retângulos; backend suporta input shapes: {}",
+        "set_input_region: {} retângulos; backend suporta input shapes: {}",
+        rects.len(),
         gdk_display.supports_input_shapes()
     );
 }
@@ -148,7 +177,8 @@ fn build_window(app: &gtk4::Application) {
     let weak = window.downgrade();
     glib::idle_add_local_once(move || {
         if let Some(window) = weak.upgrade() {
-            install_input_region(&window);
+            let regions = parse_regions();
+            install_input_region(&window, &regions);
         }
     });
 
@@ -167,5 +197,9 @@ fn main() -> glib::ExitCode {
         .application_id("dev.fastwayland.shell.spike")
         .build();
     app.connect_activate(build_window);
-    app.run()
+    // Remove os argumentos do spike antes de passar a argv para o GTK.
+    let args: Vec<String> = std::env::args()
+        .filter(|arg| !arg.starts_with("--regions="))
+        .collect();
+    app.run_with_args(&args)
 }

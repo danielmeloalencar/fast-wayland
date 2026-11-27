@@ -41,7 +41,18 @@ pub struct FwState {
     pub data_device_state: DataDeviceState,
     pub popups: PopupManager,
     pub seat: Seat<Self>,
+    /// Janela do shell host (plano acima dos clientes) quando detectada.
+    pub shell_window: Option<Window>,
+    /// Contador para dispor clientes em cascata (spike de oclusão).
+    pub client_count: usize,
 }
+
+/// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
+pub const SHELL_APP_ID: &str = "dev.fastwayland.shell.spike";
+
+/// Retângulos opacos/visíveis do shell (o complemento são os buracos).
+/// Formato: `--regions=x,y,w,h;...` — mesmo contrato do `fw-shell-host`.
+pub const SHELL_REGIONS_ARG: &str = "--regions=24,24,420,90;800,600,160,48";
 
 impl FwState {
     pub fn new(
@@ -82,6 +93,8 @@ impl FwState {
             data_device_state,
             popups,
             seat,
+            shell_window: None,
+            client_count: 0,
         })
     }
 
@@ -120,9 +133,48 @@ impl FwState {
             })
     }
 
+    /// Primeira janela que não é o shell host.
+    pub fn first_client(&self) -> Option<Window> {
+        let shell_surface = self
+            .shell_window
+            .as_ref()
+            .and_then(Window::toplevel)
+            .map(|toplevel| toplevel.wl_surface().clone());
+        self.space
+            .elements()
+            .find(|window| match shell_surface.as_ref() {
+                Some(shell) => window
+                    .toplevel()
+                    .is_some_and(|toplevel| toplevel.wl_surface() != shell),
+                None => true,
+            })
+            .cloned()
+    }
+
+    /// Hit-test programático: ponto no buraco deve cair num cliente; ponto no painel, no shell.
+    pub fn log_hit_test(&self) {
+        let shell_surface = self
+            .shell_window
+            .as_ref()
+            .and_then(Window::toplevel)
+            .map(|toplevel| toplevel.wl_surface().clone());
+        for (label, x, y) in [("buraco", 250.0, 240.0), ("painel", 30.0, 30.0)] {
+            if let Some((surface, _)) = self.surface_under((x, y).into()) {
+                let target = if shell_surface.as_ref() == Some(&surface) {
+                    "shell"
+                } else {
+                    "cliente"
+                };
+                tracing::info!("hit-test {label} ({x},{y}): {target}");
+            } else {
+                tracing::info!("hit-test {label} ({x},{y}): nenhuma superfície");
+            }
+        }
+    }
+
     /// Foco programático (usado pelo auto-teste do spike; em produção vem do clique/JS).
     pub fn focus_first_window(&mut self) {
-        let Some(window) = self.space.elements().next().cloned() else {
+        let Some(window) = self.first_client() else {
             tracing::warn!("focus_first_window: nenhuma janela mapeada");
             return;
         };
@@ -143,7 +195,7 @@ impl FwState {
 
     /// Movimento programático (autoridade Rust): a UI pede um delta, o compositor aplica.
     pub fn move_first_window(&mut self, dx: i32, dy: i32) {
-        let Some(window) = self.space.elements().next().cloned() else {
+        let Some(window) = self.first_client() else {
             tracing::warn!("move_first_window: nenhuma janela mapeada");
             return;
         };

@@ -14,15 +14,21 @@ use smithay::reexports::{
 
 pub use state::FwState;
 
+use state::SHELL_REGIONS_ARG;
+
 pub struct CalloopData {
     state: FwState,
     display_handle: DisplayHandle,
     display: Display<FwState>,
 }
 
-fn spawn_client(command: &str) {
-    match std::process::Command::new(command).spawn() {
-        Ok(_) => tracing::info!("cliente iniciado: {command}"),
+fn spawn_client(command: &str, extra: Option<&str>) {
+    let mut process = std::process::Command::new(command);
+    if let Some(extra) = extra {
+        process.arg(extra);
+    }
+    match process.spawn() {
+        Ok(_) => tracing::info!("cliente iniciado: {command} {extra:?}"),
         Err(err) => tracing::warn!("falha ao iniciar {command}: {err}"),
     }
 }
@@ -47,20 +53,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     winit::init_winit(&mut event_loop, &mut data)?;
 
     let mut clients: Vec<String> = std::env::args().skip(1).collect();
-    let selftest = match clients.iter().position(|arg| arg == "--selftest") {
-        Some(index) => {
+    let mut selftest = false;
+    let mut holes_test = false;
+    for flag in ["--selftest", "--holes-test"] {
+        if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
-            true
+            if flag == "--selftest" {
+                selftest = true;
+            } else {
+                holes_test = true;
+            }
         }
-        None => false,
-    };
+    }
 
     if clients.is_empty() {
-        spawn_client("gnome-terminal");
-        spawn_client("gnome-calculator");
+        spawn_client("gnome-terminal", None);
+        spawn_client("gnome-calculator", None);
     } else {
         for client in clients {
-            spawn_client(&client);
+            let extra = if client.ends_with("fw-shell-host") {
+                Some(SHELL_REGIONS_ARG)
+            } else {
+                None
+            };
+            spawn_client(&client, extra);
         }
     }
 
@@ -75,6 +91,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar auto-teste: {err}");
+        }
+    }
+
+    if holes_test {
+        let timer = Timer::from_duration(std::time::Duration::from_secs(2));
+        if let Err(err) = event_loop
+            .handle()
+            .insert_source(timer, |_, (): &mut (), data| {
+                data.state.log_hit_test();
+                TimeoutAction::Drop
+            })
+        {
+            tracing::error!("falha ao agendar teste de hit-test: {err}");
         }
     }
 

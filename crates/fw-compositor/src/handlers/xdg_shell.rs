@@ -19,7 +19,7 @@ use smithay::{
     },
 };
 
-use crate::FwState;
+use crate::{state::SHELL_APP_ID, FwState};
 
 impl XdgShellHandler for FwState {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -34,15 +34,22 @@ impl XdgShellHandler for FwState {
                 .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
         })
         .unwrap_or_default();
-        // Plano de shell (M0-05): reconhecer o host pelo app_id. Neste spike
-        // ele ainda é mapeado como janela para poder ser composto/renderizado.
-        let privileged = app_id == "dev.fastwayland.shell.spike";
+        // Clientes em cascata para o teste de oclusão com 3 janelas sobrepostas.
+        let privileged = app_id == SHELL_APP_ID;
+        let location = if privileged {
+            (0, 0)
+        } else {
+            let index = i32::try_from(self.client_count).unwrap_or(0);
+            self.client_count += 1;
+            (200 + index * 40, 200 + index * 30)
+        };
         let window = Window::new_wayland_window(surface);
-        self.space.map_element(window, (0, 0), false);
+        self.space.map_element(window.clone(), location, false);
         if privileged {
+            self.shell_window = Some(window);
             tracing::info!("xdg_toplevel privilegiado (shell host): {app_id}");
         } else {
-            tracing::info!("novo xdg_toplevel mapeado: {app_id}");
+            tracing::info!("novo xdg_toplevel mapeado: {app_id} em {location:?}");
         }
     }
 
@@ -89,8 +96,22 @@ impl XdgShellHandler for FwState {
                 .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
         })
         .unwrap_or_default();
-        if app_id == "dev.fastwayland.shell.spike" {
-            tracing::info!("app_id_changed: shell host privilegiado detectado ({app_id})");
+        if app_id == SHELL_APP_ID {
+            let found = self
+                .space
+                .elements()
+                .find(|window| {
+                    window
+                        .toplevel()
+                        .is_some_and(|toplevel| toplevel.wl_surface() == surface.wl_surface())
+                })
+                .cloned();
+            if let Some(window) = found {
+                self.space.map_element(window.clone(), (0, 0), false);
+                self.space.raise_element(&window, false);
+                self.shell_window = Some(window);
+                tracing::info!("app_id_changed: shell host privilegiado detectado ({app_id})");
+            }
         }
     }
 

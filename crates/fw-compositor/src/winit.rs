@@ -84,6 +84,10 @@ pub fn init_winit(
                 }
                 WinitEvent::Input(event) => state.process_input_event(event),
                 WinitEvent::Redraw => {
+                    // Plano do shell: desenhado por último, acima de todos os clientes.
+                    if let Some(shell) = state.shell_window.clone() {
+                        state.space.raise_element(&shell, false);
+                    }
                     let size = backend.window_size();
                     let damage = Rectangle::from_size(size);
 
