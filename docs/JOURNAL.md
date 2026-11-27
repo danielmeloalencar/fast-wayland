@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M5-02
+- Entregue: grabs interativos no compositor. `start_move`/`start_resize` validados, `grab.rs` puro com 4 bordas + 4 cantos e tamanho mínimo, eventos `window:grab`/`window:grab-end` com posição/geometria. React `TitleBar` e `ResizeHandles` passaram a chamar `startMove()`/`startResize(edge)`.
+- Limitação (ADR-003): arrasto move direto por fluidez; `setGeometry`+ack segue para mudanças discretas. Validação visual em HW-10/M9-03.
+- Evidência: `--grab-test foot` → `start_move aceito`, eventos `window:grab` intermediários, `window:grab-end` final e `resize` aceito para as 8 alças; 51 testes no bin; `scripts/check.sh` verde com conformance.
+
 ### 2026-11-27 · @opencode · M4-10 — gate de conformance
 - Entregue: pacote `fast-wayland` (re-export do React + `/layouts` + `/config`) e `scripts/conformance.sh` integrado ao `check.sh`: extrai 11 blocos `@conformance`, gera stubs para imports relativos não definidos, typecheck com `Bundler` e executa o desktop no `fw-mock`.
 - APIs da spec completadas no React: `Icon`, `cx`, `useMedia`, `useWindowGrab`, `Shell.mount(element)` (cliente em `window.__fwClient`), `Overlay.onDismiss/captureKeyboard`, `Widget.position/onMove`, `NotificationCenter` (toasts/history/dismiss/clearAll), `unlock(pw)` e `WorkspaceBar` (`nth`/`prev`/`next`).
