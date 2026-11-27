@@ -12,7 +12,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M0-02 · `scripts/status.sh` (gera STATUS.md a partir do ROADMAP) e `scripts/hw-test.sh` · M0-01 · STATUS reflete marcações; hw-test lista testes de hardware
 - [x] M0-03 · `scripts/bootstrap-trixie.sh` + `fw doctor` inicial; registrar hardware e versões reais (WebKitGTK, WPE, Mesa, libinput, Smithay-deps, rustc) · M0-01 · script instala deps num trixie limpo; `docs/adr/ADR-000-ambiente.md` com saída de `apt-cache policy` dos pacotes WebKit
 - [x] M0-04 · Spike S1: compositor Smithay mínimo (winit) rodando clientes xdg (foot/weston-terminal) com teclado+mouse · M0-03 · 2 clientes abertos, foco, mover via código; nota no JOURNAL
-- [~ @opencode 2026-11-26] M0-05 · Spike S2: `fw-shell-host` WebKitGTK 6.0 com fundo transparente fullscreen como cliente privilegiado; HTML/CSS com alpha visível sobre um cliente · M0-04 · medir alpha correto, `set_input_region`, FPS, RSS; ADR-001 (rascunho)
+- [x] M0-05 · Spike S2: `fw-shell-host` WebKitGTK 6.0 com fundo transparente fullscreen como cliente privilegiado; HTML/CSS com alpha visível sobre um cliente · M0-04 · medir alpha correto, `set_input_region`, FPS, RSS; ADR-001 (rascunho)
 - [ ] M0-06 · Spike S3: buracos + recorte de oclusão + hit-test, com 3 janelas sobrepostas e overlay · M0-05 · z-order correto em captura de tela; ponteiro vai ao alvo certo; ADR-004
 - [ ] M0-07 · Spike S4: transação de geometria (ack) durante arrasto contínuo · M0-06 · gravação em câmera lenta/frames sem desalinhamento; latência medida; ADR-003
 - [ ] M0-08 · Spike S5: backend DRM/KMS+libseat+libinput no hardware real (tela, teclado, mouse, escape hatch, watchdog) · M0-04 · sessão TTY sobe, desenha, sai limpa por atalho e por SSH

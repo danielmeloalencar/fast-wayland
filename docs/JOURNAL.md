@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-05
+- Entregue: crate `fw-shell-host` (GTK4 0.10.3 + webkit6 0.5.0) com página local `fw://spike/index.html` e CSP restritiva, fundo transparente e `set_input_region`; compositor reconhece o host pelo `app_id`. ADR-001 em rascunho compara B (host separado) × A (WPE embutido).
+- Descoberto: GTK4 removeu `set_app_paintable`/`set_visual` — transparência vem de superfície ARGB + CSS `window { background: transparent; }`. `gdk_display_supports_input_shapes() == true`. `gtk4 0.11.x` exige Rust 1.92, por isso 0.10.3.
+- Evidência: `alpha: body rgba(0,0,0,0), painel rgba(20,24,32,0.55)`; `set_input_region: 2 retângulos`; `FPS: 59–60` (frame clock com `queue_draw`); `RSS: 228→242 MB` (orçamento ~250 MB/output — margem estreita); `app_id_changed: shell host privilegiado detectado`.
+- Limitação: sem ferramenta de captura no compositor, a alpha foi validada no DOM/CSS, não visualmente sobre o cliente; o plano do shell separado e o teste A×B de 30 min ficam para M3/M0-09.
+- Decisão provisória: manter B (isolamento de crash) até M0-09.
+- Pendente: M0-06 (buracos/oclusão/hit-test).
+
 ### 2026-11-26 · @opencode · M0-04
 - Entregue: Spike S1 em `fw-compositor` — Smithay 0.7.0 pinado + backend winit, xdg-shell, seat com teclado/ponteiro, render GLES, foco e movimento programáticos (`--selftest`, tecla F2). Código adaptado de `smallvil` v0.7.0 (MIT; `THIRD_PARTY_NOTICES.md`).
 - Descoberto: Smithay `master` exige Rust 1.88/edition 2024; com `resolver.incompatible-rust-versions = "fallback"` o Cargo rebaixou `calloop` 0.14.5→0.14.4 e `wayland-protocols` 0.32.13→0.32.12 para o rustc 1.85.1. O linker do compositor precisa de `libxkbcommon-dev` (já no bootstrap); nesta máquina foi usado symlink temporário em `/tmp`.
