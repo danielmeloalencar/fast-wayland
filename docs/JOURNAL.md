@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-08
+- Entregue: quatro protocolos de desktop — `zwlr_layer_shell_v1` (mapeado no `LayerMap` do output, configure com o tamanho do output, frames/presentation-time integrados), `ext_foreign_toplevel_list_v1` (handle publicado/atualizado/fechado junto ao xdg toplevel), `ext_idle_notifier_v1` + `zwp_idle_inhibit_manager_v1` (timers calloop, `idled`/`resumed` e inibição; atividade notificada no input) e `ext_session_lock_v1` (`locked` confirmado, lock surfaces dimensionadas, foco limpo e janelas de clientes suprimidas no render).
+- Descoberto: todos os protocolos existem no Smithay 0.7, mas `IdleNotifierState<D>` exige `LoopHandle<'static, FwState>` enquanto o loop usa `CalloopData`; por isso o idle-notify foi implementado diretamente. `WlRegistry::bind` recebe `(name, version, qh, udata)` — a ordem trocada gerava "Invalid binding ... version 9". O evento `toplevel` cria um handle filho e exige `event_created_child!`, senão o wayland-client aborta.
+- Evidência: novo `--protocol-test` headless (output sintético 1280x720, dispatch por timer, sem GPU/display) e `tests/desktop_protocols.rs` com cliente sintático; `cargo test -p fw-compositor --test desktop_protocols` → 1 passed, sem erros de protocolo; `scripts/check.sh` verde. Os três `lock().unwrap()` dos timers foram substituídos por helpers tolerantes a mutex envenenado.
+- Limitação: `waybar`/`swaylock` não estão instalados neste ambiente; procedimento manual registrado em `scripts/hw-test.sh` (painel ancorado, lock sem vazamento, idle em cliente real).
+- Próximo: M1-09 (watchdog/atalho/crash handler + sessão systemd --user e `.desktop`).
+
 ### 2026-11-27 · @opencode · M1-07
 - Entregue: globals `zwp_linux_dmabuf_v1` (ARGB8888/XRGB8888 lineares), `wp_viewporter`, `wp_presentation` (clk monotonic), `wp_fractional_scale_manager_v1` (escala do output aplicada a cada toplevel/popup) e `wp_single_pixel_buffer_manager_v1`; `DmabufHandler` aceita buffers e notifica o cliente (textura importada lazy pelo renderer); callbacks de presentation-time são drenados e respondidos nos loops winit e DRM.
 - Descoberto: todos os cinco protocolos já existem no Smithay 0.7 (contrariando suspeita inicial). Não existem `DmabufState::new_with_formats`, `PresentationHandler::frame` nem `import_dmabuf_buffer` — o caminho real é `create_global`, `PresentationFeedbackCachedState::callbacks` + `presented(...)` e `ImportAll` na hora do desenho.
