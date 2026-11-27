@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · correção de flicker/z-order (feedback visual)
+- O `fw-shell-host` mantinha o redraw forçado do spike (`queue_draw()` a cada 16 ms), o que causava redesenho contínuo do compositor e oscilação da z-order. Removido: o FPS agora é passivo (0 quando o desktop está parado).
+- `focus_window` agora reergue o `shell_window` ao final, garantindo ADR-001 (shell sempre acima dos clientes) mesmo depois de focar `foot`/Calculator — antes a decoração DOM ficava atrás do cliente.
+- O arrasto da página local passou a usar `start_move` (grab no compositor) em vez de `set_geometry` a cada `pointermove`; `sendHoles` só publica quando os retângulos realmente mudam. Isso reduz o tráfego IPC e elimina o ciclo ack→patch→redraw durante o arrasto.
+- `scripts/check.sh` verde. **Validação visual pendente:** conferir se o programa aparece dentro do buraco e se o arrasto ficou fluido.
+
 ### 2026-11-27 · @opencode · correção visual (feedback do usuário)
 - `fw dev` definia `FW_DEV_URL=http://localhost:5173` mesmo sem Vite, o WebKit caía em `about:blank` e o DOM da página ficava vazio. Agora a CLI só propaga a URL se `FW_DEV_URL` estiver explícito ou se `:5173` estiver realmente aberto; caso contrário usa `fw://hello`.
 - O `WebView` pintava branco por padrão e escondia `foot`/Calculator atrás da área de conteúdo. Aplicado `set_background_color(RGBA(0,0,0,0))` + CSS `window, webview { background: transparent; }` (ADR-004). `set_geometry` agora arredonda coordenadas para inteiros (o parser Rust recusava floats vindos do arrasto do DOM).
