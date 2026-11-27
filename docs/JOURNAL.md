@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-06
+- Entregue: `packages/core/src/layouts.ts` com o contrato `Layout = (windows, area) => Placement[]` do north-star §6 e as funções puras `floating()`, `tiling({gaps, masterWidth})` e `bsp({gaps, ratio})`. Minimized não ocupa espaço; floating preserva a geometria dentro do output; fullscreen cobre a área; gaps são limitados para não produzir dimensões negativas.
+- Evidência: 4 testes de propriedade com gerador LCG determinístico (200 casos por configuração) verificando ids únicos, contagem, limites, não sobreposição de tiled, cobertura fullscreen e determinismo. `pnpm --filter @fast-wayland/core run test` → 19 testes OK; `scripts/check.sh` verde.
+- Próximo: M4-03/M4-04 (hooks/componentes React) ou a fatia M3-01/M3-09, que agora tem core+mock prontos para consumir.
+
 ### 2026-11-27 · @opencode · M4-02
 - Entregue: pacote `@fast-wayland/fw-mock` com `MockCompositor` determinístico (snapshot/patch/evento, resultados de comando scriptáveis, captura de comandos recebidos) e transporte loopback que usa o codec real do core — sem sockets, Wayland ou GPU. Clientes que conectam depois do estado inicial recebem o snapshot enfileirado.
 - Descoberto: vitest 5.1.2 exige Node 22+, incompatível com o Node 20.19.2 da ADR-000; pinado vitest 3.2.4. O postinstall do `esbuild` precisou de aprovação explícita (`allowBuilds: esbuild: true` no workspace) por causa da política de supply-chain do pnpm 12.
