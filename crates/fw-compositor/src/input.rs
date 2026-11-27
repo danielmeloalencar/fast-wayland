@@ -1,10 +1,12 @@
 //! Encaminhamento de input do winit para o seat do Spike S1.
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
+use std::collections::HashSet;
+
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
     },
     input::{
         keyboard::FilterResult,
@@ -19,6 +21,19 @@ use crate::FwState;
 /// evdev `KEY_F2` — movimento programático de demonstração do Spike S1.
 const KEY_MOVE: u32 = 60;
 
+const KEY_ESC: u32 = 1;
+const KEY_CTRL: [u32; 2] = [29, 97];
+const KEY_ALT: [u32; 2] = [56, 100];
+const KEY_SHIFT: [u32; 2] = [42, 54];
+
+/// `Ctrl+Alt+Shift+Esc` — saída de emergência exigida antes de testar DRM/KMS.
+fn is_emergency_combo(keys: &HashSet<u32>) -> bool {
+    keys.contains(&KEY_ESC)
+        && KEY_CTRL.iter().any(|key| keys.contains(key))
+        && KEY_ALT.iter().any(|key| keys.contains(key))
+        && KEY_SHIFT.iter().any(|key| keys.contains(key))
+}
+
 impl FwState {
     // Espelha o `process_input_event` do smallvil v0.7.0; manter as quatro
     // categorias de evento juntas facilita a comparação com a referência.
@@ -28,18 +43,29 @@ impl FwState {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = Event::time_msec(&event);
-                let key_code = event.key_code();
+                let raw_key = event.key_code();
+                let key_code: u32 = raw_key.into();
                 let state = event.state();
 
+                if state == KeyState::Pressed {
+                    self.pressed_keys.insert(key_code);
+                } else {
+                    self.pressed_keys.remove(&key_code);
+                }
+
+                if is_emergency_combo(&self.pressed_keys) {
+                    tracing::warn!("atalho Ctrl+Alt+Shift+Esc: encerrando compositor");
+                    self.loop_signal.stop();
+                    return;
+                }
+
                 if let Some(keyboard) = self.seat.get_keyboard() {
-                    keyboard.input::<(), _>(self, key_code, state, serial, time, |_, _, _| {
+                    keyboard.input::<(), _>(self, raw_key, state, serial, time, |_, _, _| {
                         FilterResult::Forward
                     });
                 }
                 // O compositor é a autoridade do movimento: F2 move a primeira janela.
-                if key_code == KEY_MOVE.into()
-                    && state == smithay::backend::input::KeyState::Pressed
-                {
+                if key_code == KEY_MOVE && state == KeyState::Pressed {
                     self.move_first_window(40, 30);
                 }
             }
@@ -162,5 +188,23 @@ impl FwState {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emergency_combo_requires_all_modifiers() {
+        let mut keys = HashSet::new();
+        keys.insert(KEY_ESC);
+        keys.insert(29);
+        keys.insert(56);
+        assert!(!is_emergency_combo(&keys)); // falta Shift
+        keys.insert(42);
+        assert!(is_emergency_combo(&keys));
+        keys.remove(&56);
+        assert!(!is_emergency_combo(&keys)); // falta Alt
     }
 }

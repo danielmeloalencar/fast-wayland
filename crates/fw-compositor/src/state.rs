@@ -1,7 +1,7 @@
 //! Estado do compositor do Spike S1.
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
-use std::{ffi::OsString, sync::Arc, time::Instant};
+use std::{collections::HashSet, ffi::OsString, sync::Arc, time::Instant};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
@@ -52,6 +52,8 @@ pub struct FwState {
     pub tx_acked: bool,
     pub tx_applied: u32,
     pub tx_latencies_us: Vec<u128>,
+    /// Teclas atualmente pressionadas (para o atalho de emergência).
+    pub pressed_keys: HashSet<u32>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -108,6 +110,7 @@ impl FwState {
             tx_acked: false,
             tx_applied: 0,
             tx_latencies_us: Vec::new(),
+            pressed_keys: HashSet::new(),
         })
     }
 

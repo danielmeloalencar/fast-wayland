@@ -5,7 +5,10 @@
 mod handlers;
 mod input;
 mod state;
+mod watchdog;
 mod winit;
+
+use std::sync::Arc;
 
 use smithay::reexports::{
     calloop::{timer::TimeoutAction, timer::Timer, EventLoop},
@@ -15,6 +18,7 @@ use smithay::reexports::{
 pub use state::FwState;
 
 use state::SHELL_REGIONS_ARG;
+use watchdog::Watchdog;
 
 pub struct CalloopData {
     state: FwState,
@@ -33,6 +37,9 @@ fn spawn_client(command: &str, extra: Option<&str>) {
     }
 }
 
+// Orquestração do spike (flags de teste, watchdog e spawn) mantida junta para
+// facilitar a comparação com o procedimento de TTY documentado na M0-08.
+#[allow(clippy::too_many_lines)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
         tracing_subscriber::fmt().with_env_filter(filter).init();
@@ -53,6 +60,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     winit::init_winit(&mut event_loop, &mut data)?;
 
     let mut clients: Vec<String> = std::env::args().skip(1).collect();
+    let mut watchdog_seconds = 300u64;
+    if let Some(index) = clients
+        .iter()
+        .position(|arg| arg.starts_with("--watchdog-seconds="))
+    {
+        let arg = clients.remove(index);
+        watchdog_seconds = arg["--watchdog-seconds=".len()..].parse().unwrap_or(300);
+    }
+
     let mut selftest = false;
     let mut holes_test = false;
     let mut geometry_test = false;
@@ -132,6 +148,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // watchdog obrigatório antes de qualquer backend DRM/KMS (AGENTS.md).
+    let watchdog = Arc::new(Watchdog::spawn(watchdog_seconds, 15));
+    let beat = Arc::clone(&watchdog);
+    let beat_timer = Timer::from_duration(std::time::Duration::from_secs(1));
+    if let Err(err) = event_loop
+        .handle()
+        .insert_source(beat_timer, move |_, (): &mut (), _| {
+            beat.beat();
+            TimeoutAction::ToDuration(std::time::Duration::from_secs(1))
+        })
+    {
+        tracing::error!("falha ao iniciar heartbeat do watchdog: {err}");
+    }
+    tracing::info!("watchdog ativo (limite {watchdog_seconds}s)");
+
     event_loop.run(None, &mut data, |_| {})?;
+    watchdog.stop();
     Ok(())
 }
