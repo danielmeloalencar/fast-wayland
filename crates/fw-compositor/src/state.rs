@@ -185,6 +185,8 @@ pub struct ActiveGrab {
     pub edge: Option<crate::grab::Edge>,
     pub pointer: Point<f64, Logical>,
     pub geometry: crate::grab::Rect,
+    /// Janelas CSD não têm moldura DOM para ack: aplicar direto no compositor.
+    pub immediate: bool,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -1280,7 +1282,7 @@ impl FwState {
             return;
         }
         if (pointer.x - start.x).abs() > 4.0 || (pointer.y - start.y).abs() > 4.0 {
-            self.begin_grab(window, None, start);
+            self.begin_grab(window, None, start, true);
             self.csd_drag_candidate = None;
         }
     }
@@ -1296,6 +1298,7 @@ impl FwState {
         window: Window,
         edge: Option<crate::grab::Edge>,
         pointer: Point<f64, Logical>,
+        immediate: bool,
     ) {
         let geometry = self.space.element_geometry(&window).unwrap_or_default();
         let id = window
@@ -1312,6 +1315,7 @@ impl FwState {
                 width: geometry.size.w,
                 height: geometry.size.h,
             },
+            immediate,
         });
         self.queue_event(
             "window:grab",
@@ -1337,7 +1341,7 @@ impl FwState {
         };
         // ADR-003: uma transação por vez. O DOM move primeiro, confirma com
         // ack(serial) e só então o compositor aplica — sem "cliente adiante".
-        if self.pending_geometry.is_some() {
+        if !grab.immediate && self.pending_geometry.is_some() {
             return;
         }
         let dx = (pointer.x - grab.pointer.x).round() as i32;
@@ -1359,13 +1363,20 @@ impl FwState {
         let mut grab_serial = None;
         if let Some(toplevel) = grab.window.toplevel() {
             if grab.edge.is_none() {
-                let serial = self.tx_serial;
-                self.tx_serial += 1;
-                self.pending_geometry =
-                    Some((grab.window.clone(), (next.x, next.y).into(), serial));
-                self.tx_requested_at = Some(Instant::now());
-                self.tx_acked = false;
-                grab_serial = Some(serial);
+                if grab.immediate {
+                    // CSD: não existe moldura DOM para enviar ack; aplica direto.
+                    self.space
+                        .map_element(grab.window.clone(), (next.x, next.y), true);
+                    self.invalidate();
+                } else {
+                    let serial = self.tx_serial;
+                    self.tx_serial += 1;
+                    self.pending_geometry =
+                        Some((grab.window.clone(), (next.x, next.y).into(), serial));
+                    self.tx_requested_at = Some(Instant::now());
+                    self.tx_acked = false;
+                    grab_serial = Some(serial);
+                }
             } else {
                 let size = (next.width, next.height).into();
                 toplevel.with_pending_state(|state| {

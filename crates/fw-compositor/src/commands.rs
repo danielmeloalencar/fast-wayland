@@ -524,7 +524,10 @@ impl FwState {
                     .get_pointer()
                     .map(|pointer| pointer.current_location())
                     .unwrap_or_default();
-                self.begin_grab(window.clone(), None, pointer);
+                // Arrastos interativos aplicam direto (padrão Domicile): o DOM
+                // move no mesmo frame e o compositor não espera ack. ADR-003
+                // continua valendo para setGeometry discreto (snap/layout).
+                self.begin_grab(window.clone(), None, pointer, true);
                 Ok(json!({"grab": "move", "id": id}))
             }
             Command::StartResize { edge, .. } => {
@@ -535,7 +538,7 @@ impl FwState {
                     .get_pointer()
                     .map(|pointer| pointer.current_location())
                     .unwrap_or_default();
-                self.begin_grab(window.clone(), Some(parsed), pointer);
+                self.begin_grab(window.clone(), Some(parsed), pointer, false);
                 Ok(json!({"grab": edge, "id": id}))
             }
             Command::SetUrgent { enabled, .. } => {

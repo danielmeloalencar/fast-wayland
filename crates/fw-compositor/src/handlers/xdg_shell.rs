@@ -99,7 +99,7 @@ impl XdgShellHandler for FwState {
                 .get_pointer()
                 .map(|pointer| pointer.current_location())
                 .unwrap_or_default();
-            self.begin_grab(window, None, pointer);
+            self.begin_grab(window, None, pointer, true);
             tracing::info!("xdg move_request de {app_id:?} → grab iniciado");
         } else {
             tracing::warn!("xdg move_request de {app_id:?}: janela não encontrada no Space");

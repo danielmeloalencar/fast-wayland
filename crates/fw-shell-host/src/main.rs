@@ -195,13 +195,6 @@ const HTML: &str = r#"<!doctype html>
     if (message.type === 'event' && message.name === 'keybind') {
       $('event').textContent = 'atalho: n=' + (message.data && message.data.n !== undefined ? message.data.n : '?');
     }
-    if (message.type === 'event' && message.name === 'window:grab'
-        && message.data && message.data.id === frameId && message.data.geometry) {
-      // ADR-003: move o DOM primeiro e confirma; o compositor aplica a
-      // geometria do cliente no próximo commit, sem desalinhamento.
-      positionFrame(message.data.geometry);
-      if (message.data.serial !== undefined) window.fw.ack(message.data.serial);
-    }
   });
 
   $('probe').addEventListener('click', () => maybeTestCommand());
@@ -211,12 +204,31 @@ const HTML: &str = r#"<!doctype html>
     if (!frameId || !state.windows[frameId]) return;
     window.fw.command('maximize', { id: frameId, enabled: !state.windows[frameId].maximized });
   });
-  // Arrasto feito pelo compositor (grab): evita ida-e-volta por comando a
-  // cada pointermove e mantém moldura/superfície alinhadas.
+  // Padrão Domicile adaptado ao WebKit: caixa e origem fixas no pointerdown,
+  // delta aplicado direto no DOM a cada pointermove. O compositor aplica a
+  // mesma caixa no cliente via start_move, sem ida-e-volta por IPC.
+  let grab = null;
   $('bar').addEventListener('pointerdown', (event) => {
-    if (event.target.closest('button') || !frameId) return;
+    if (event.target.closest('button') || !frameId || !state.windows[frameId]) return;
+    grab = {
+      from: { x: event.clientX, y: event.clientY },
+      box: state.windows[frameId].geometry,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
     window.fw.command('start_move', { id: frameId });
   });
+  // Escutas no window: elevar a janela pode remontar o elemento da barra.
+  window.addEventListener('pointermove', (event) => {
+    if (!grab || !frameId) return;
+    const dx = event.clientX - grab.from.x;
+    const dy = event.clientY - grab.from.y;
+    positionFrame({
+      x: grab.box.x + dx, y: grab.box.y + dy,
+      width: grab.box.width, height: grab.box.height,
+    });
+  });
+  window.addEventListener('pointerup', () => { grab = null; });
+  window.addEventListener('pointercancel', () => { grab = null; });
   window.addEventListener('load', () => setTimeout(sendHoles, 300));
   window.addEventListener('resize', sendHoles);
   render();
