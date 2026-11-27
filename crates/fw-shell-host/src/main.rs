@@ -144,13 +144,20 @@ const HTML: &str = r#"<!doctype html>
   }
 
   const BAR_HEIGHT = 34;
-  function positionFrame(g) {
+  let lastMaximized = false;
+  function positionFrame(g, maximized = lastMaximized) {
     const frame = $('frame');
-    // A barra fica ACIMA do cliente, não sobre ele.
     frame.style.left = g.x + 'px';
-    frame.style.top = (g.y - BAR_HEIGHT) + 'px';
+    if (maximized) {
+      // Maximizado: a janela ocupa o output; a barra fica dentro do topo.
+      frame.style.top = g.y + 'px';
+      frame.style.height = g.height + 'px';
+    } else {
+      // Normal: barra ACIMA do cliente, sem cobrir conteúdo.
+      frame.style.top = (g.y - BAR_HEIGHT) + 'px';
+      frame.style.height = (g.height + BAR_HEIGHT) + 'px';
+    }
     frame.style.width = g.width + 'px';
-    frame.style.height = (g.height + BAR_HEIGHT) + 'px';
     sendHoles();
   }
 
@@ -159,6 +166,7 @@ const HTML: &str = r#"<!doctype html>
     const frame = $('frame');
     if (!window) { frame.hidden = true; sendHoles(); return; }
     frame.hidden = false;
+    lastMaximized = Boolean(window.maximized);
     positionFrame(window.geometry || { x: 0, y: 0, width: 1, height: 1 });
     $('bar-title').textContent = window.title || window.app_id;
     $('btn-max').textContent = window.maximized ? '❐' : '□';
@@ -189,8 +197,10 @@ const HTML: &str = r#"<!doctype html>
     }
     if (message.type === 'event' && message.name === 'window:grab'
         && message.data && message.data.id === frameId && message.data.geometry) {
-      // Segue o compositor no mesmo frame do evento, sem esperar o patch.
+      // ADR-003: move o DOM primeiro e confirma; o compositor aplica a
+      // geometria do cliente no próximo commit, sem desalinhamento.
       positionFrame(message.data.geometry);
+      if (message.data.serial !== undefined) window.fw.ack(message.data.serial);
     }
   });
 

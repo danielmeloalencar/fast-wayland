@@ -1275,6 +1275,11 @@ impl FwState {
         let Some(grab) = self.grab.clone() else {
             return;
         };
+        // ADR-003: uma transação por vez. O DOM move primeiro, confirma com
+        // ack(serial) e só então o compositor aplica — sem "cliente adiante".
+        if self.pending_geometry.is_some() {
+            return;
+        }
         let dx = (pointer.x - grab.pointer.x).round() as i32;
         let dy = (pointer.y - grab.pointer.y).round() as i32;
         let next = match grab.edge {
@@ -1291,10 +1296,16 @@ impl FwState {
             .toplevel()
             .map(|toplevel| Self::surface_id(toplevel.wl_surface()))
             .unwrap_or_default();
+        let mut grab_serial = None;
         if let Some(toplevel) = grab.window.toplevel() {
             if grab.edge.is_none() {
-                self.space
-                    .map_element(grab.window.clone(), (next.x, next.y), true);
+                let serial = self.tx_serial;
+                self.tx_serial += 1;
+                self.pending_geometry =
+                    Some((grab.window.clone(), (next.x, next.y).into(), serial));
+                self.tx_requested_at = Some(Instant::now());
+                self.tx_acked = false;
+                grab_serial = Some(serial);
             } else {
                 let size = (next.width, next.height).into();
                 toplevel.with_pending_state(|state| {
@@ -1313,6 +1324,7 @@ impl FwState {
                 "mode": grab.edge.map_or("move", crate::grab::Edge::as_str),
                 "pointer": {"x": pointer.x, "y": pointer.y},
                 "geometry": {"x": next.x, "y": next.y, "width": next.width, "height": next.height},
+                "serial": grab_serial,
             }),
         );
     }
@@ -1322,6 +1334,11 @@ impl FwState {
         let Some(grab) = self.grab.take() else {
             return;
         };
+        // Não deixar a janela presa numa transação sem ack no fim do arrasto.
+        if self.pending_geometry.is_some() {
+            self.tx_acked = true;
+            self.apply_pending_geometry();
+        }
         let geometry = self
             .space
             .element_geometry(&grab.window)
