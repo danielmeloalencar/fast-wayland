@@ -55,7 +55,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [x] M2-03 · Modelo de estado no compositor + patches por slice · M2-01,M1-04 · 5 testes de diff + roundtrip; sincronizado com Space/outputs
 - [x] M2-04 · Comandos focus/close/minimize/maximize/fullscreen/move/resize/moveToWorkspace/setGeometry · M2-03 · 8 testes de parser/validação + command-test real (11 aceitos, 2 recusados)
 - [x] M2-05 · Registro de keybinds no compositor (`Super+1..9` com parâmetro) e eventos · M2-03 · atalho funciona com app focado e com shell travado · ✔ evidência: tasks/M2-05.md
-- [ ] M2-06 · Persistência (`persisted`/`shared` state), broadcast multi-output · M2-01 · sobrevive a reload e a crash
+- [~ @opencode 2026-11-27] M2-06 · Persistência (`persisted`/`shared` state), broadcast multi-output · M2-01 · sobrevive a reload e a crash
 - [ ] M2-07 · Allowlist de permissões e manifesto `fw.config.ts` · M2-04 · comando negado retorna erro tipado
 
 ## M3 — Shell host e runtime
