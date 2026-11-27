@@ -26,79 +26,150 @@ const HTML: &str = r#"<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src fw: data:; connect-src 'none'">
-<title>fast-wayland · hello</title>
+<title>fast-wayland · hello · decorated window</title>
 <style>
   html, body { margin: 0; width: 100%; height: 100%; background: rgba(0,0,0,0);
-               color: #f4f6fb; font: 14px/1.5 system-ui, sans-serif; }
-  .panel { position: absolute; top: 24px; left: 24px; padding: 16px 20px; border-radius: 12px;
+               color: #f4f6fb; font: 13px/1.5 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  .panel { position: absolute; top: 24px; left: 24px; padding: 14px 18px; border-radius: 12px;
            background: rgba(18, 22, 30, 0.62); border: 1px solid rgba(255,255,255,0.18); }
-  h1 { margin: 0 0 8px; font-size: 18px; }
+  h1 { margin: 0 0 6px; font-size: 17px; }
   .row { opacity: 0.82; }
-  button { margin-top: 10px; padding: 6px 12px; border-radius: 6px; border: 1px solid #7aa2f7;
+  button { padding: 4px 10px; border-radius: 6px; border: 1px solid #7aa2f7;
            background: rgba(122,162,247,0.18); color: inherit; cursor: pointer; }
+  .frame { position: absolute; border: 1px solid rgba(160,190,255,0.55); border-radius: 9px;
+           box-shadow: 0 10px 32px rgba(0,0,0,0.35); overflow: hidden; }
+  #bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+         background: rgba(28, 34, 46, 0.92); cursor: grab; user-select: none; }
+  #bar:active { cursor: grabbing; }
+  #bar-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bar button { padding: 2px 9px; }
+  .surface-hole { position: absolute; inset: 35px 1px 1px 1px; pointer-events: none; }
 </style>
 </head>
 <body>
-  <div class="panel">
+  <div class="panel" id="panel">
     <h1 id="title">fast-wayland · hello</h1>
     <div class="row" id="windows">janelas: …</div>
     <div class="row" id="workspace">workspace: …</div>
     <div class="row" id="event">atalho: …</div>
-    <button id="close">fechar primeira janela</button>
+    <button id="probe">testar comando focus</button>
+  </div>
+  <div class="frame" id="frame" hidden>
+    <div id="bar">
+      <span id="bar-title">…</span>
+      <button id="btn-min" title="minimizar">–</button>
+      <button id="btn-max" title="maximizar/restaurar">□</button>
+      <button id="btn-close" title="fechar">×</button>
+    </div>
+    <div class="surface-hole" id="client-area" data-fw-hole="primary"></div>
   </div>
 <script>
+  const SHELL_APP_ID = 'dev.fastwayland.shell';
   let state = { windows: {}, workspaces: {}, outputs: {}, urgency: {} };
+  let frameId = null;
   let tested = false;
+  let drag = null;
   const $ = (id) => document.getElementById(id);
+  const clientWindow = () => Object.values(state.windows || {})
+    .find((window) => window.app_id !== SHELL_APP_ID && !window.minimized);
+
   function maybeTestCommand() {
     if (tested) return;
-    const id = Object.keys(state.windows || {})[0];
-    if (!id) return;
+    const client = clientWindow();
+    if (!client) { window.__fwLastResult = 'sem cliente: ' + Object.keys(state.windows).length; return; }
     tested = true;
-    window.fw.command("focus", { id })
-      .then((result) => { window.__fwLastResult = "ok " + JSON.stringify(result); })
-      .catch((error) => { window.__fwLastResult = "erro " + error.message; });
+    window.__fwLastResult = 'iniciado';
+    const id = client.id;
+    window.fw.command('focus', { id })
+      .then((result) => {
+        window.__fwLastResult = 'ok ' + JSON.stringify(result);
+        return window.fw.command('maximize', { id, enabled: true });
+      })
+      .then(() => window.fw.command('move', { id, dx: 12, dy: 8 }))
+      .then(() => window.fw.command('maximize', { id, enabled: false }))
+      .then(() => { window.__fwLastResult += ' | demo: max/move/restore ok'; })
+      .catch((error) => { window.__fwLastResult = 'erro ' + error.message; });
   }
+
+  function sendHoles() {
+    const rects = ['panel', 'bar'].map((id) => {
+      const element = $(id);
+      if (!element || element.hidden) return null;
+      const r = element.getBoundingClientRect();
+      return { x: Math.round(r.left), y: Math.round(r.top),
+               width: Math.round(r.width), height: Math.round(r.height) };
+    }).filter((rect) => rect && rect.width > 0 && rect.height > 0);
+    if (rects.length) window.fw.holes('main', rects);
+  }
+
+  function renderFrame() {
+    const window = clientWindow();
+    const frame = $('frame');
+    if (!window) { frame.hidden = true; sendHoles(); return; }
+    frame.hidden = false;
+    const g = window.geometry || { x: 0, y: 0, width: 1, height: 1 };
+    frame.style.left = g.x + 'px';
+    frame.style.top = g.y + 'px';
+    frame.style.width = g.width + 'px';
+    frame.style.height = g.height + 'px';
+    $('bar-title').textContent = window.title || window.app_id;
+    $('btn-max').textContent = window.maximized ? '❐' : '□';
+    frameId = window.id;
+    sendHoles();
+  }
+
   function render() {
-    $("windows").textContent = "janelas: " + Object.keys(state.windows).length;
+    $('windows').textContent = 'janelas: ' + Object.keys(state.windows).length;
     const active = Object.values(state.workspaces || {}).find((workspace) => workspace.active);
-    $("workspace").textContent = "workspace: " + (active ? active.name : "—");
+    $('workspace').textContent = 'workspace: ' + (active ? active.name : '—');
+    renderFrame();
   }
-  document.addEventListener("fw-message", (event) => {
+
+  document.addEventListener('fw-message', (event) => {
     const message = event.detail;
-    if (message.type === "snapshot") { state = message.state || state; render(); maybeTestCommand(); }
-    if (message.type === "patch") {
+    if (message.type === 'snapshot') { state = message.state || state; render(); maybeTestCommand(); }
+    if (message.type === 'patch') {
       for (const patch of message.patches) {
         const slice = state[patch.slice] || (state[patch.slice] = {});
-        if (patch.op === "remove") delete slice[patch.key];
+        if (patch.op === 'remove') delete slice[patch.key];
         else slice[patch.key] = patch.value;
       }
       render();
       maybeTestCommand();
     }
-    if (message.type === "event" && message.name === "keybind") {
-      $("event").textContent = "atalho: n=" + (message.data && message.data.n !== undefined ? message.data.n : "?");
+    if (message.type === 'event' && message.name === 'keybind') {
+      $('event').textContent = 'atalho: n=' + (message.data && message.data.n !== undefined ? message.data.n : '?');
     }
   });
-  $("close").addEventListener("click", async () => {
-    const id = Object.keys(state.windows)[0];
-    if (!id) return;
-    try { await window.fw.command("close", { id }); }
-    catch (error) { $("event").textContent = "comando recusado: " + error.message; }
+
+  $('probe').addEventListener('click', () => maybeTestCommand());
+  $('btn-close').addEventListener('click', () => frameId && window.fw.command('close', { id: frameId }));
+  $('btn-min').addEventListener('click', () => frameId && window.fw.command('minimize', { id: frameId, enabled: true }));
+  $('btn-max').addEventListener('click', () => {
+    if (!frameId || !state.windows[frameId]) return;
+    window.fw.command('maximize', { id: frameId, enabled: !state.windows[frameId].maximized });
   });
-  function sendHoles() {
-    const rects = [".panel", '#close'].map((selector) => {
-      const element = document.querySelector(selector);
-      if (!element) return null;
-      const r = element.getBoundingClientRect();
-      return { x: Math.round(r.left), y: Math.round(r.top),
-               width: Math.round(r.width), height: Math.round(r.height) };
-    }).filter((r) => r && r.width > 0 && r.height > 0);
-    if (rects.length) window.fw.holes("main", rects);
-  }
-  window.addEventListener("load", () => setTimeout(sendHoles, 300));
-  window.addEventListener("resize", sendHoles);
+  $('bar').addEventListener('pointerdown', (event) => {
+    if (event.target.closest('button') || !frameId) return;
+    drag = { x: event.clientX, y: event.clientY };
+    $('bar').setPointerCapture(event.pointerId);
+  });
+  $('bar').addEventListener('pointermove', (event) => {
+    if (!drag || !frameId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    drag = { x: event.clientX, y: event.clientY };
+    if (dx || dy) window.fw.command('move', { id: frameId, dx, dy });
+  });
+  const endDrag = () => { drag = null; };
+  $('bar').addEventListener('pointerup', endDrag);
+  $('bar').addEventListener('pointercancel', endDrag);
+  window.addEventListener('load', () => setTimeout(sendHoles, 300));
+  window.addEventListener('resize', sendHoles);
   render();
+  window.__fwReplay();
+  window.webkit.messageHandlers.fw.postMessage('ready');
 </script>
 </body>
 </html>"#;
@@ -237,6 +308,13 @@ fn build_window(
             });
             let weak = ipc::BridgeRef::clone(&Rc::downgrade(&bridge));
             content.connect_script_message_received(None, move |_, value| {
+                let text = value.to_str();
+                if text.as_str() == "ready" {
+                    if let Some(bridge) = weak.upgrade() {
+                        bridge.borrow_mut().mark_ready();
+                    }
+                    return;
+                }
                 let Some(message) = ipc::parse_from_js(value) else {
                     return;
                 };
@@ -279,6 +357,21 @@ fn build_window(
             |result| match result {
                 Ok(value) => tracing::info!("bridge JS → IPC: {}", value.to_str()),
                 Err(err) => tracing::warn!("falha ao ler resultado do bridge: {err}"),
+            },
+        );
+    });
+
+    // Evidência da fatia vertical: moldura DOM sobre a janela do cliente.
+    let probe_frame = webview.clone();
+    glib::timeout_add_local_once(Duration::from_secs(4), move || {
+        probe_frame.evaluate_javascript(
+            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|' + document.getElementById('frame').style.width + '|' + (window.__fwLastResult || '-')",
+            None,
+            None,
+            None::<&gtk4::gio::Cancellable>,
+            |result| match result {
+                Ok(value) => tracing::info!("fatia vertical (moldura DOM): {}", value.to_str()),
+                Err(err) => tracing::warn!("falha ao ler moldura DOM: {err}"),
             },
         );
     });

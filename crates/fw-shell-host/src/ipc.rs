@@ -21,7 +21,10 @@ pub const BOOTSTRAP_JS: &str = r#"
 (() => {
   window.__fwPending = new Map();
   window.__fwNextId = 1;
+  window.__fwMessages = [];
   window.__fwReceive = (message) => {
+    // A página pode ainda não ter registrado o listener; guardamos para replay.
+    window.__fwMessages.push(message);
     document.dispatchEvent(new CustomEvent("fw-message", { detail: message }));
     if (message.type === "command_result") {
       const pending = window.__fwPending.get(message.id);
@@ -30,6 +33,11 @@ pub const BOOTSTRAP_JS: &str = r#"
         if (message.ok) pending.resolve(message.result);
         else pending.reject(new Error(JSON.stringify(message.result)));
       }
+    }
+  };
+  window.__fwReplay = () => {
+    for (const message of window.__fwMessages) {
+      document.dispatchEvent(new CustomEvent("fw-message", { detail: message }));
     }
   };
   window.fw = {
@@ -58,6 +66,9 @@ pub struct ShellBridge {
     source: Option<SourceId>,
     /// Aplicação da input region no window do output (ADR-004).
     on_holes: Option<HolesHandler>,
+    /// Mensagens recebidas antes da página registrar o bridge.
+    pending_js: Vec<String>,
+    ready: bool,
 }
 
 impl ShellBridge {
@@ -72,6 +83,8 @@ impl ShellBridge {
             webview: webview.clone(),
             source: None,
             on_holes: None,
+            pending_js: Vec::new(),
+            ready: false,
         }));
         let weak = Rc::downgrade(&bridge);
         let fd = bridge.borrow().stream.as_raw_fd();
@@ -94,6 +107,17 @@ impl ShellBridge {
     /// Registra o callback que aplica as regiões visíveis ao `input_region`.
     pub fn set_holes_handler(&mut self, handler: impl Fn(&[Region]) + 'static) {
         self.on_holes = Some(Box::new(handler));
+    }
+
+    /// A página avisa que já registrou os listeners; descarrega o buffer.
+    pub fn mark_ready(&mut self) {
+        self.ready = true;
+        let count = self.pending_js.len();
+        let pending = std::mem::take(&mut self.pending_js);
+        for json in pending {
+            self.eval_js(&json);
+        }
+        tracing::info!("bridge JS pronto: {count} mensagem(ns) repassada(s)");
     }
 
     /// Envia uma mensagem do JS para o compositor.
@@ -151,8 +175,16 @@ impl ShellBridge {
         }
     }
 
-    fn deliver(&self, message: &Message) {
+    fn deliver(&mut self, message: &Message) {
         let json = serde_json::to_string(message).unwrap_or_else(|_| "null".to_owned());
+        if !self.ready {
+            self.pending_js.push(json);
+            return;
+        }
+        self.eval_js(&json);
+    }
+
+    fn eval_js(&self, json: &str) {
         let script = format!("window.__fwReceive && window.__fwReceive({json});");
         self.webview.evaluate_javascript(
             &script,

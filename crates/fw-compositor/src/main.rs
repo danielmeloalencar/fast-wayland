@@ -227,12 +227,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             channel::Event::Msg(ipc::IpcIn::Connected(id)) => {
                 data.ipc_clients += 1;
                 tracing::info!("IPC: cliente {id} conectado");
-                send_ipc(
-                    &data.ipc_out,
-                    &Message::Snapshot {
-                        state: data.state.model.snapshot(),
-                    },
+                // O modelo pode ter mudado antes de o shell conectar.
+                data.state.sync_model();
+                let snapshot = data.state.model.snapshot();
+                tracing::info!(
+                    "IPC: snapshot com {} janela(s)",
+                    snapshot["windows"]
+                        .as_object()
+                        .map_or(0, serde_json::Map::len)
                 );
+                send_ipc(&data.ipc_out, &Message::Snapshot { state: snapshot });
                 tracing::info!(
                     "IPC: snapshot enviado ao shell ({} conectado(s))",
                     data.ipc_clients
@@ -259,6 +263,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             (false, json!({"error": err.to_string()}))
                         }
                     };
+                    tracing::info!(
+                        "IPC: comando {name} {}",
+                        if ok { "aceito" } else { "recusado" }
+                    );
                     send_ipc(&data.ipc_out, &Message::CommandResult { id, ok, result });
                 }
                 Message::Holes { output, regions } => {
@@ -285,6 +293,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(flush, |_, (), data: &mut CalloopData| {
             let patches = std::mem::take(&mut data.state.pending_patches);
             if !patches.is_empty() {
+                tracing::info!("IPC: enviando {} patch(es) ao shell", patches.len());
                 send_ipc(&data.ipc_out, &Message::Patch { patches });
             }
             for event in data.state.drain_events() {
