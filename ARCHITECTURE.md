@@ -1,0 +1,99 @@
+# ARCHITECTURE — fast-wayland
+
+> Status: **candidata**. Itens marcados 🔬 são hipóteses a validar nos spikes de M0; o resultado vira ADR em `docs/adr/` e este documento é atualizado.
+
+## 1. Princípios
+1. **SDK, não compositor em JS.** Rust implementa Wayland, input, DRM/KMS, renderização de superfícies, efeitos. JS/HTML/CSS descreve decoração, painéis, widgets, atalhos e *política* (layout, snap, foco).
+2. **Mecanismo no Rust, política no JS.** Ex.: Rust sabe mover/redimensionar e fornece eventos de arrasto; o JS decide que arrastar até a borda mostra "snap assist" e qual geometria aplicar.
+3. **Criar > customizar.** Nada de "chaves de tema". Tudo é componente. Layouts são funções puras que o dev pode escrever.
+4. **Estabilidade:** falha do JS/WebKit nunca derruba a sessão.
+5. **DX de junior:** o código do `north-star.md` tem que funcionar com mudanças mínimas.
+6. **WebKit do Debian trixie**, nada embutido/vendorizado.
+
+## 2. Modelo de processos (ADR-001 🔬)
+```
+ fw-compositor (Rust, Smithay)  ← autoridade do estado, único dono de DRM/libinput
+   │  Wayland (socket privado, cliente "privilegiado")      │ socket Unix privado (fw-ipc)
+   ▼                                                        ▼
+ fw-shell-host ×N (1 por output) ── WebKitGTK 6.0 (WebKitWebView transparente, fullscreen)
+   └─ WebProcess: página do usuário (React/Vue/vanilla) + SDK JS
+ clientes Wayland normais (foot, firefox, …) → xdg-shell no compositor
+```
+- **Hipótese padrão (B):** `fw-shell-host` é um processo separado que o compositor inicia, passando um fd de socket Wayland marcado como *privilegiado*. Ele cria um `xdg_toplevel` fullscreen sem decoração por output; o compositor reconhece o cliente privilegiado e o trata como **plano do shell** (não aparece na lista de janelas). Vantagens: isolamento de crash, compositor não linka WebKit, usa pilha madura (WebKitGTK 6.0/GTK4).
+- **Alternativa (A):** WPE WebKit embutido no processo do compositor exportando dmabuf direto. Menos hops, mas acopla estabilidade ao WebKit. Só se B falhar em latência/sincronia.
+- Pacotes Debian trixie (WebKitGTK 6.0 `libwebkitgtk-6.0-*`, WPE `libwpewebkit-*`, `libwpe`, `wpebackend-fdo`) **devem ser verificados** em M0-03; não presumir versão.
+- 1 página por output: `<Outputs>` do SDK vira contexto do output atual; estado `useState` é **por output**; estado compartilhado usa `useSharedState`/`usePersistedState` (sincronizado via compositor).
+
+## 3. Composição: "buracos" (holes) + recorte de oclusão 🔬
+Ordem de renderização por output (de baixo para cima):
+1. Fundo (cor/clear) e *backdrop effects* (blur) pedidos pelo shell.
+2. **Superfícies de clientes** (em ordem de z do compositor).
+3. **Plano do shell** (textura do WebKit, com alpha). Onde há `<Window.Surface/>` o DOM é transparente.
+4. Popups xdg (menus de clientes) e DnD icons — acima do shell, abaixo de lock.
+5. Lock screen (ext-session-lock, plano dedicado) e cursor.
+
+Problema: com o shell acima de todas as superfícies, a moldura da janela B (abaixo) cobriria a superfície da janela A (acima) onde se sobrepõem.
+**Solução padrão:** o SDK (não o dev) calcula, para cada `Window.Frame`, um `clip-path` que subtrai o retângulo *opaco* (moldura+buraco, sem sombra) das janelas acima dela. Sombras ficam intactas, então o empilhamento natural do DOM faz sombra de A sobre B correta. Overlays do shell (taskbar, launcher) ficam acima por natureza.
+Tipos de buraco: `primary` (superfície real) e `mirror` (cópia escalada da janela para Overview/miniaturas; compositor desenha a textura da janela).
+Fullscreen opaco: shell do output é ocultado ⇒ possibilita scanout direto.
+Critérios de validação: M0-06.
+
+## 4. Input 🔬
+- Teclado: atalhos globais (`useKeybind`) são **registrados no compositor** e interceptados antes de qualquer cliente (funcionam com app focado). Foco de teclado: cliente da janela focada, ou shell-host quando um overlay pede captura (`shell.captureKeyboard`).
+- Ponteiro: o SDK reporta ao compositor a lista **ordenada** de regiões de buraco *visíveis* (já descontadas oclusões por elementos marcados `data-fw-capture`: Layer/Overlay/Widget/Taskbar). Ponteiro dentro de buraco ⇒ cliente; fora ⇒ shell-host. Região de input do plano do shell é atualizada via `wl_surface.set_input_region` (atômica com o commit) quando possível.
+- Move/resize interativo: iniciados por `win.startMove()/startResize(edge)`; o compositor gera eventos `window:grab` (posição) para o JS decidir snap; ao soltar emite `window:grab-end` com o ponto final.
+
+## 5. Sincronia de geometria (ADR-003 🔬)
+Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) precisam mover juntas.
+**Transação de geometria:** JS envia `setGeometry(id, rect, serial)`; compositor guarda como *pendente*; JS aplica no DOM e, em `requestAnimationFrame`, envia `ack(serial)`; o compositor aplica a geometria pendente no **próximo commit do plano do shell** após o ack. Durante o arrasto o custo é ~2 frames de atraso constante, sem desalinhamento. Otimização futura: "sprite proxy" (compositor move a fatia de textura da moldura junto com a superfície). Aceite: M0-07.
+
+## 6. IPC e estado (`fw-ipc`)
+- Canal: socket Unix `SOCK_SEQPACKET` privado compositor↔shell-host; shell-host↔JS via `WebKitUserContentManager` (mensagens) e `evaluate_javascript`.
+- Protocolo versionado, mensagens: `snapshot`, `patch` (diffs por slice: windows, workspaces, outputs, tray, notifications, apps, session…), `command` (JS→Rust, com id/resultado), `event` (grab, keybind, hotplug…), `holes` (regiões), `ack`.
+- Formato inicial: JSON; tipos definidos em Rust (`serde`) e **gerados para TS** (ts-rs/typeshare). Binário (MessagePack) só se medições pedirem.
+- Store JS (`core`): imutável, assinatura por **slice/selector** (`useWindows(selector)`), compatível com `useSyncExternalStore`. Comandos são otimistas (rollback se o compositor recusar).
+- Persistência (`usePersistedState`): gravada pelo compositor em `$XDG_STATE_HOME/fast-wayland/<app>/state.json`, atômica, broadcast a todas as páginas.
+- Permissões: comandos sensíveis (`launch`, `power`, `lock`) passam por allowlist configurável no manifesto do desktop (`fw.config.ts`).
+
+## 7. Pacotes do SDK
+| Pacote | Conteúdo |
+|---|---|
+| `fast-wayland` (re-export) | atalho: `core`+`react` |
+| `@fast-wayland/core` | store, cliente IPC, layouts puros (`floating`, `tiling`, `bsp`), geometria/oclusão, tipos gerados — **sem framework** |
+| `@fast-wayland/react` | hooks + componentes: `Shell`, `Outputs`, `Desktop`, `WindowLayer`, `Window.Frame/Surface`, `TitleBar`, `WindowIcon/Title/Button`, `ResizeHandles`, `Layer`, `Overlay`, `Widget`, `Backdrop`, `Window.Preview`, `useWindow(s)`, `useWorkspaces`, `useActiveWorkspace`, `useOutput`, `useApps`, `useTray`, `useNotifications`, `useSession`, `useKeybind`, `usePersistedState`, `useSharedState`, `useClock`, `useShell` … |
+| `@fast-wayland/vue` | mesma superfície |
+| `@fast-wayland/vanilla` | Custom Elements (`<fw-window-surface>`, …) + API imperativa |
+| `fw-mock` | compositor falso em JS para testes/Storybook sem Wayland |
+| `create-fast-wayland` / CLI `fw` | `fw new`, `fw dev` (compositor aninhado + HMR via dev server), `fw run`, `fw build`, `fw doctor`, `fw install-session` |
+
+## 8. Crates Rust
+- `fw-compositor`: Smithay; backends **udev/DRM** e **winit** (dev); xdg-shell, xdg-decoration (server-side), layer-shell, fractional-scale, viewporter, data-device/primary-selection, pointer-constraints, relative-pointer, idle-notify, ext-session-lock, foreign-toplevel, xdg-activation, cursor-shape, presentation-time, dmabuf, screencopy; XWayland (M6); efeitos (blur dual-Kawase).
+- `fw-ipc`: protocolo, (de)serialização, geração de tipos.
+- `fw-shell-host`: GTK4 + WebKitGTK 6.0, esquema `fw://`, CSP, ponte, reinício automático.
+- `fw-services`: apps (.desktop + ícones + fuzzy), tray (SNI via zbus), notificações (org.freedesktop.Notifications), UPower, NetworkManager, PipeWire/Pulse, brilho, MPRIS, PAM, polkit agent.
+- `fw-cli`: binário `fw`.
+
+## 9. Dev loop
+`fw dev`: compositor via winit numa janela, shell-host carregando `http://localhost:<vite>` (HMR) em vez de `fw://` (somente em dev). `fw run`: sessão real, bundle `fw://`. Sessão registrada em `/usr/share/wayland-sessions/fast-wayland.desktop`; unidade systemd --user.
+
+## 10. Orçamentos (verificados em M9)
+Ocioso: compositor ~0% CPU, sem repaint sem dano. Latência entrada→tela em arrasto ≤ 3 frames. Shell-host ≤ ~250 MB RSS por output (a medir em M0). Crash do shell-host: recuperação < 2 s.
+
+## 11. Riscos principais
+| ID | Risco | Mitigação |
+|---|---|---|
+| R1 | Dessincronia moldura×superfície | ADR-003, transação com ack; spike M0-07 |
+| R2 | Alpha/transparência e input-region no WebKitGTK/GTK4 | spike M0-05; plano A (WPE) |
+| R3 | Blur de fundo (acrylic/mica) precisa ser do compositor (WebKit não vê as superfícies) | componente `Backdrop` + efeito no Rust (M3) |
+| R4 | Popups/menus de clientes sobre o shell | plano de popups acima do shell (§3) |
+| R5 | Consumo de memória do WebKit por output | medir M0-09; considerar página única/OffscreenCanvas |
+| R6 | Drivers/KMS no hardware real | M0-08 cedo; watchdog; SSH |
+| R7 | API do Smithay muda | pin + tarefa dedicada de upgrade |
+
+## 12. Diferenças em relação ao exemplo norte (`north-star.md`)
+O exemplo anexo assumia renderer próprio ("sem DOM, CSS subset, Yoga"). **Aqui há DOM e CSS completos do WebKit.** Ajustes ao salvar o exemplo como `north-star.md`:
+- Pacote: `fastshell` → `fast-wayland`.
+- Remover "sem DOM/CSS subset"; CSS é completo (exceto `backdrop-filter` sobre janelas de clientes — usar `<Backdrop>`).
+- `useState` é por output; compartilhado = `useSharedState`.
+- Geometria em arrasto passa pelo JS (com atraso compensado pela transação §5), não é interpolada só no Rust.
+- Todo o resto (hooks, `<Window.Surface/>`, `WindowLayer`, `Layer`, `Overlay`, `useKeybind`, etc.) **permanece como especificado**.
