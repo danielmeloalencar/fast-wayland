@@ -3,6 +3,7 @@
 //! Por padrão abre `gnome-terminal` e `gnome-calculator`. Tecla F2 move a primeira janela.
 
 mod config;
+mod crash;
 mod cursor;
 mod drm;
 mod handlers;
@@ -59,6 +60,7 @@ fn usage() {
     println!("  --relative-test   envia movimento relativo sintético ao ponteiro");
     println!("  --selection-test  publica clipboard/primary do compositor para leitura");
     println!("  --protocol-test   modo headless: despacha clientes em timer (sem GPU/display)");
+    println!("  --crash-test      agenda um panic para validar o crash handler (código 72)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -129,6 +131,7 @@ fn init_headless(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
 // facilitar a comparação com o procedimento de TTY documentado na M0-08.
 #[allow(clippy::too_many_lines)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    crash::install();
     if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     } else {
@@ -208,6 +211,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut relative_test = false;
     let mut selection_test = false;
     let mut protocol_test = false;
+    let mut crash_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -216,6 +220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--relative-test",
         "--selection-test",
         "--protocol-test",
+        "--crash-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -226,7 +231,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--xdg-test" => xdg_test = true,
                 "--relative-test" => relative_test = true,
                 "--selection-test" => selection_test = true,
-                _ => protocol_test = true,
+                "--protocol-test" => protocol_test = true,
+                _ => crash_test = true,
             }
         }
     }
@@ -365,8 +371,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data.state.publish_test_selections();
     }
 
+    if crash_test {
+        let timer = Timer::from_duration(std::time::Duration::from_millis(500));
+        if let Err(err) = event_loop
+            .handle()
+            .insert_source(timer, |_, (): &mut (), _| {
+                panic!("crash-test: panic intencional (M1-09)")
+            })
+        {
+            tracing::error!("falha ao agendar crash-test: {err}");
+        }
+    }
+
     // watchdog obrigatório antes de qualquer backend DRM/KMS (AGENTS.md).
-    let watchdog = Arc::new(Watchdog::spawn(watchdog_seconds, 15));
+    // Com `LoopSignal` o encerramento é gracioso e o código é preservado (M1-09).
+    let watchdog = Arc::new(Watchdog::spawn_with_signal(
+        watchdog_seconds,
+        15,
+        data.state.loop_signal.clone(),
+    ));
     let beat = Arc::clone(&watchdog);
     let beat_timer = Timer::from_duration(std::time::Duration::from_secs(1));
     if let Err(err) = event_loop
@@ -378,9 +401,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         tracing::error!("falha ao iniciar heartbeat do watchdog: {err}");
     }
-    tracing::info!("watchdog ativo (limite {watchdog_seconds}s)");
+    tracing::info!(
+        "watchdog ativo (limite {watchdog_seconds}s, atalho Ctrl+Alt+Shift+Esc → código 0)"
+    );
 
-    event_loop.run(None, &mut data, |_| {})?;
+    let result = crash::run(|| event_loop.run(None, &mut data, |_| {}));
     watchdog.stop();
-    Ok(())
+    let code = watchdog.exit_code().max(crash::exit_code());
+    if code != 0 {
+        tracing::error!("encerrando com código {code}");
+        std::process::exit(i32::from(code));
+    }
+    match result {
+        Some(Ok(())) => Ok(()),
+        Some(Err(err)) => Err(err.into()),
+        None => Err("panic no event loop (ver log de crash)".into()),
+    }
 }
