@@ -2,6 +2,7 @@
 //! Uso: `cargo run -p fw-compositor -- [cliente1] [cliente2]`
 //! Por padrão abre `gnome-terminal` e `gnome-calculator`. Tecla F2 move a primeira janela.
 
+mod config;
 mod drm;
 mod handlers;
 mod input;
@@ -18,6 +19,7 @@ use smithay::reexports::{
 
 pub use state::FwState;
 
+use config::Backend;
 use state::SHELL_REGIONS_ARG;
 use watchdog::Watchdog;
 
@@ -25,6 +27,27 @@ pub struct CalloopData {
     state: FwState,
     display_handle: DisplayHandle,
     display: Display<FwState>,
+}
+
+fn usage() {
+    println!(
+        "fw-compositor {} — compositor fast-wayland",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!();
+    println!("Uso: fw-compositor [opções] [cliente1 ...]");
+    println!();
+    println!("Opções:");
+    println!("  --help, -h        mostra esta ajuda");
+    println!("  --version         mostra a versão");
+    println!("  --drm             usa o backend DRM/KMS (TTY; exige seatd/watchdog)");
+    println!("  --winit           usa o backend winit (padrão, sessão aninhada)");
+    println!("  --watchdog-seconds=N  limite do watchdog (padrão: FW_WATCHDOG_SECONDS ou 300)");
+    println!("  --selftest       move/foca a primeira janela após 2 s");
+    println!("  --holes-test      executa hit-test programático após 2 s");
+    println!("  --geometry-test   10 ciclos setGeometry/ack com medição de latência");
+    println!();
+    println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_XKB_LAYOUT");
 }
 
 fn spawn_client(command: &str, extra: Option<&str>) {
@@ -48,6 +71,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing_subscriber::fmt().init();
     }
 
+    // Ajuda/versão antes de abrir socket, backend ou watchdog.
+    let config = config::from_env();
+    let mut clients: Vec<String> = std::env::args().skip(1).collect();
+    if clients.iter().any(|arg| arg == "--help" || arg == "-h") {
+        usage();
+        return Ok(());
+    }
+    if clients.iter().any(|arg| arg == "--version") {
+        println!("fw-compositor {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
     let mut event_loop: EventLoop<CalloopData> = EventLoop::try_new()?;
     let display: Display<FwState> = Display::new()?;
     let display_handle = display.handle();
@@ -58,20 +93,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         display_handle,
         display,
     };
-    let mut clients: Vec<String> = std::env::args().skip(1).collect();
-    let mut watchdog_seconds = 300u64;
+
+    let mut watchdog_seconds = config.watchdog_seconds;
     if let Some(index) = clients
         .iter()
         .position(|arg| arg.starts_with("--watchdog-seconds="))
     {
         let arg = clients.remove(index);
-        watchdog_seconds = arg["--watchdog-seconds=".len()..].parse().unwrap_or(300);
+        watchdog_seconds = arg["--watchdog-seconds=".len()..]
+            .parse()
+            .unwrap_or(config.watchdog_seconds);
     }
 
-    let mut use_drm = false;
+    let mut use_drm = config.backend == Backend::Drm;
     if let Some(index) = clients.iter().position(|arg| arg == "--drm") {
         clients.remove(index);
         use_drm = true;
+    }
+    if let Some(index) = clients.iter().position(|arg| arg == "--winit") {
+        clients.remove(index);
+        use_drm = false;
     }
 
     let mut selftest = false;

@@ -25,7 +25,7 @@ use smithay::{
     },
 };
 
-use crate::CalloopData;
+use crate::{config, CalloopData};
 
 pub struct FwState {
     pub start_time: std::time::Instant,
@@ -79,7 +79,12 @@ impl FwState {
         let popups = PopupManager::default();
 
         let mut seat: Seat<Self> = seat_state.new_wl_seat(dh, "winit-spike");
-        if let Err(err) = seat.add_keyboard(XkbConfig::default(), 200, 25) {
+        let layout = config::from_env().xkb_layout;
+        let xkb = XkbConfig {
+            layout: &layout,
+            ..XkbConfig::default()
+        };
+        if let Err(err) = seat.add_keyboard(xkb, 200, 25) {
             tracing::error!("failed to add keyboard to seat: {err}");
         }
         seat.add_pointer();
