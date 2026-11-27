@@ -6,6 +6,7 @@ mod config;
 mod drm;
 mod handlers;
 mod input;
+mod outputs;
 mod state;
 mod watchdog;
 mod winit;
@@ -43,11 +44,15 @@ fn usage() {
     println!("  --drm             usa o backend DRM/KMS (TTY; exige seatd/watchdog)");
     println!("  --winit           usa o backend winit (padrão, sessão aninhada)");
     println!("  --watchdog-seconds=N  limite do watchdog (padrão: FW_WATCHDOG_SECONDS ou 300)");
+    println!(
+        "  --output-scale=V escala: 1.5 ou DP-1=1.25,HDMI-A-1=2 (padrão: FW_OUTPUT_SCALE ou 1)"
+    );
+    println!("  --output-test    simula hotplug/escala sem GPU, registra e sai");
     println!("  --selftest       move/foca a primeira janela após 2 s");
     println!("  --holes-test      executa hit-test programático após 2 s");
     println!("  --geometry-test   10 ciclos setGeometry/ack com medição de latência");
     println!();
-    println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_XKB_LAYOUT");
+    println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_XKB_LAYOUT, FW_OUTPUT_SCALE");
 }
 
 fn spawn_client(command: &str, extra: Option<&str>) {
@@ -82,6 +87,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("fw-compositor {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+
+    let mut output_scale = config.output_scale.clone();
+    if let Some(index) = clients
+        .iter()
+        .position(|arg| arg.starts_with("--output-scale="))
+    {
+        let arg = clients.remove(index);
+        arg["--output-scale=".len()..].clone_into(&mut output_scale);
+    }
+    // Teste sintético: não abre socket, backend nem watchdog.
+    if let Some(index) = clients.iter().position(|arg| arg == "--output-test") {
+        clients.remove(index);
+        outputs::log_self_test();
+        return Ok(());
+    }
+    let scales = match outputs::ScaleConfig::parse(&output_scale) {
+        Ok(scales) => scales,
+        Err(err) => {
+            tracing::warn!("{err}; usando escala 1");
+            outputs::ScaleConfig::default()
+        }
+    };
 
     let mut event_loop: EventLoop<CalloopData> = EventLoop::try_new()?;
     let display: Display<FwState> = Display::new()?;
@@ -129,10 +156,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    tracing::info!(
+        "backend={} escala padrão={}",
+        if use_drm { "drm/udev" } else { "winit" },
+        scales.default
+    );
     if use_drm {
-        drm::init_drm(&mut event_loop)?;
+        drm::init_drm(&mut event_loop, &mut data, &scales)?;
     } else {
-        winit::init_winit(&mut event_loop, &mut data)?;
+        winit::init_winit(&mut event_loop, &mut data, &scales)?;
     }
 
     if !use_drm && clients.is_empty() {

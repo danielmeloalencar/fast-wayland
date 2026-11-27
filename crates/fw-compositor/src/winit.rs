@@ -16,7 +16,7 @@ use smithay::{
     utils::{Rectangle, Transform},
 };
 
-use crate::{CalloopData, FwState};
+use crate::{outputs, CalloopData, FwState};
 
 // Estrutura espelha `smallvil/src/winit.rs` (v0.7.0); manter o callback inteiro
 // aqui evita espalhar a lógica de redraw do spike entre vários helpers.
@@ -24,6 +24,7 @@ use crate::{CalloopData, FwState};
 pub fn init_winit(
     event_loop: &mut EventLoop<CalloopData>,
     data: &mut CalloopData,
+    scales: &outputs::ScaleConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let display_handle = &mut data.display_handle;
     let state = &mut data.state;
@@ -34,8 +35,11 @@ pub fn init_winit(
         size: backend.window_size(),
         refresh: 60_000,
     };
+    // Backend winit tem uma única janela/output; a escala vem da config.
+    let key = "winit-0";
+    let scale = scales.scale_for(key);
     let output = Output::new(
-        "winit-spike".to_string(),
+        key.to_owned(),
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,
@@ -51,7 +55,13 @@ pub fn init_winit(
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
+    outputs::apply_scale(&output, scale);
     state.space.map_output(&output, (0, 0));
+    tracing::info!(
+        "output winit {key}: {scale}×, {}x{}",
+        mode.size.w,
+        mode.size.h
+    );
 
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
 
