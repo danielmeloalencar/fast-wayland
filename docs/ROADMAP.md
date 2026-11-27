@@ -36,7 +36,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M2-01 · `fw-ipc`: protocolo v1 (snapshot/patch/command/event/holes/ack), versão e negociação · G0 · 8 testes unitários + roundtrip real sobre socket Unix; versão/campos desconhecidos e limite de frame cobertos
 - [x] M2-02 · Geração de tipos TS a partir de Rust (ts-rs/typeshare) integrada ao `check.sh` · M2-01 · ts-rs 12.0.1 gera 4 arquivos em `packages/core/src/generated`; `check.sh` falha se o gerado estiver desatualizado
 - [x] M2-03 · Modelo de estado no compositor: windows, workspaces, outputs, urgência; patches por slice · M2-01,M1-04 · 5 testes de diff + roundtrip; modelo sincronizado com Space/outputs (1 janela/1 output/5 patches com foot)
-- [ ] M2-04 · Comandos: focus/close/minimize/maximize/fullscreen/move/resize/moveToWorkspace/setGeometry · M2-03 · cada comando com teste e validação de entrada
+- [~ @opencode 2026-11-27] M2-04 · Comandos: focus/close/minimize/maximize/fullscreen/move/resize/moveToWorkspace/setGeometry · M2-03 · cada comando com teste e validação de entrada
 - [ ] M2-05 · Registro de keybinds no compositor (`Super+1..9` com parâmetro) e eventos · M2-03 · atalho funciona com app focado e com shell travado
 - [ ] M2-06 · Persistência (`persisted`/`shared` state), broadcast multi-output · M2-01 · sobrevive a reload e a crash
 - [ ] M2-07 · Allowlist de permissões e manifesto `fw.config.ts` · M2-04 · comando negado retorna erro tipado
