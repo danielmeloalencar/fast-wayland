@@ -67,7 +67,7 @@ Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) pr
 | `create-fast-wayland` / CLI `fw` | `fw new`, `fw dev` (compositor aninhado + HMR via dev server), `fw run`, `fw build`, `fw doctor`, `fw install-session` |
 
 ## 8. Crates Rust
-- `fw-compositor`: Smithay; backends **udev/DRM** e **winit** (dev); xdg-shell, xdg-decoration (server-side), layer-shell, fractional-scale, viewporter, data-device/primary-selection, pointer-constraints, relative-pointer, idle-notify, ext-session-lock, foreign-toplevel, xdg-activation, cursor-shape, presentation-time, dmabuf, screencopy; XWayland (M6); efeitos (blur dual-Kawase).
+- `fw-compositor`: Smithay **pinado em `=0.7.0`** (ADR-000; `master` exige Rust 1.88); backends **udev/DRM** e **winit** (dev); xdg-shell, xdg-decoration (server-side), layer-shell, fractional-scale, viewporter, data-device/primary-selection, pointer-constraints, relative-pointer, idle-notify, ext-session-lock, foreign-toplevel, xdg-activation, cursor-shape, presentation-time, dmabuf, screencopy; XWayland (M6); efeitos (blur dual-Kawase).
 - `fw-ipc`: protocolo, (de)serialização, geração de tipos.
 - `fw-shell-host`: GTK4 + WebKitGTK 6.0, esquema `fw://`, CSP, ponte, reinício automático.
 - `fw-services`: apps (.desktop + ícones + fuzzy), tray (SNI via zbus), notificações (org.freedesktop.Notifications), UPower, NetworkManager, PipeWire/Pulse, brilho, MPRIS, PAM, polkit agent.

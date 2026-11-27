@@ -1,0 +1,168 @@
+//! Estado do compositor do Spike S1.
+//! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
+
+use std::{ffi::OsString, sync::Arc};
+
+use smithay::{
+    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    input::{keyboard::XkbConfig, Seat, SeatState},
+    reexports::{
+        calloop::{EventLoop, LoopSignal},
+        wayland_server::{
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+            DisplayHandle,
+        },
+    },
+    utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState},
+        output::OutputManagerState,
+        selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState,
+        shm::ShmState,
+        socket::ListeningSocketSource,
+    },
+};
+
+use crate::CalloopData;
+
+pub struct FwState {
+    pub start_time: std::time::Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    pub space: Space<Window>,
+    pub loop_signal: LoopSignal,
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    pub shm_state: ShmState,
+    pub output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<Self>,
+    pub data_device_state: DataDeviceState,
+    pub popups: PopupManager,
+    pub seat: Seat<Self>,
+}
+
+impl FwState {
+    pub fn new(
+        event_loop: &mut EventLoop<CalloopData>,
+        dh: &DisplayHandle,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let start_time = std::time::Instant::now();
+
+        let compositor_state = CompositorState::new::<Self>(dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(dh);
+        let shm_state = ShmState::new::<Self>(dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
+        let mut seat_state = SeatState::new();
+        let data_device_state = DataDeviceState::new::<Self>(dh);
+        let popups = PopupManager::default();
+
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(dh, "winit-spike");
+        if let Err(err) = seat.add_keyboard(XkbConfig::default(), 200, 25) {
+            tracing::error!("failed to add keyboard to seat: {err}");
+        }
+        seat.add_pointer();
+
+        let space = Space::default();
+        let socket_name = Self::init_wayland_listener(event_loop)?;
+        let loop_signal = event_loop.get_signal();
+
+        Ok(Self {
+            start_time,
+            socket_name,
+            display_handle: dh.clone(),
+            space,
+            loop_signal,
+            compositor_state,
+            xdg_shell_state,
+            shm_state,
+            output_manager_state,
+            seat_state,
+            data_device_state,
+            popups,
+            seat,
+        })
+    }
+
+    fn init_wayland_listener(
+        event_loop: &mut EventLoop<CalloopData>,
+    ) -> Result<OsString, Box<dyn std::error::Error>> {
+        let listening_socket = ListeningSocketSource::new_auto()?;
+        let socket_name = listening_socket.socket_name().to_os_string();
+        let handle = event_loop.handle();
+
+        handle.insert_source(listening_socket, move |client_stream, (): &mut (), data| {
+            if let Err(err) = data
+                .display_handle
+                .insert_client(client_stream, Arc::new(ClientState::default()))
+            {
+                tracing::error!("failed to insert Wayland client: {err}");
+            }
+        })?;
+
+        // O `Display` fica em `CalloopData` e é despachado no callback do winit
+        // (sem `unsafe`, ver `winit.rs`). Isto é suficiente para o spike: o winit
+        // pede redraw continuamente, então clientes são atendidos a cada frame.
+        Ok(socket_name)
+    }
+
+    pub fn surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.space
+            .element_under(pos)
+            .and_then(|(window, location)| {
+                window
+                    .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                    .map(|(surface, local)| (surface, (local + location).to_f64()))
+            })
+    }
+
+    /// Foco programático (usado pelo auto-teste do spike; em produção vem do clique/JS).
+    pub fn focus_first_window(&mut self) {
+        let Some(window) = self.space.elements().next().cloned() else {
+            tracing::warn!("focus_first_window: nenhuma janela mapeada");
+            return;
+        };
+        self.space.raise_element(&window, true);
+        let serial = SERIAL_COUNTER.next_serial();
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            if let Some(toplevel) = window.toplevel() {
+                keyboard.set_focus(self, Some(toplevel.wl_surface().clone()), serial);
+                tracing::info!("foco programático aplicado (serial {serial:?})");
+            }
+        }
+        for mapped in self.space.elements() {
+            if let Some(toplevel) = mapped.toplevel() {
+                toplevel.send_pending_configure();
+            }
+        }
+    }
+
+    /// Movimento programático (autoridade Rust): a UI pede um delta, o compositor aplica.
+    pub fn move_first_window(&mut self, dx: i32, dy: i32) {
+        let Some(window) = self.space.elements().next().cloned() else {
+            tracing::warn!("move_first_window: nenhuma janela mapeada");
+            return;
+        };
+        let Some(location) = self.space.element_location(&window) else {
+            tracing::warn!("move_first_window: janela sem localização no space");
+            return;
+        };
+        self.space
+            .map_element(window, (location.x + dx, location.y + dy), true);
+        tracing::info!("move_first_window: delta=({dx},{dy})");
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

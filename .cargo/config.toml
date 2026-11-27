@@ -1,0 +1,3 @@
+# Mantém a resolução de dependências compatível com o rustc pinado (1.85.1).
+[resolver]
+incompatible-rust-versions = "fallback"

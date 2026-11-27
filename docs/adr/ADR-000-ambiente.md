@@ -76,3 +76,4 @@ Sessão atual: `XDG_SESSION_TYPE=wayland`, `WAYLAND_DISPLAY=wayland-0`. `scripts
 - WPE fica como plano B documentado para M0-09.
 - Hardware NVIDIA é um caso especial a registrar em M9-05 (HiDPI/multi-GPU/VRR).
 - Atualizações de WebKit via `stable-security` devem ser aplicadas com `apt upgrade` e revalidadas em M0-05/M0-09.
+- Smithay está pinado em `=0.7.0` (última release com `rust-version` ≤ 1.85.1; `master` exige 1.88 e edition 2024). `.cargo/config.toml` usa `incompatible-rust-versions = "fallback"` para que o `Cargo.lock` não puxe transitivas mais novas que o rustc. O linker exige `libxkbcommon-dev` (presente na lista do bootstrap); nesta máquina, sem sudo, a verificação usou um symlink temporário em `/tmp` apontando para `libxkbcommon.so.0`.
