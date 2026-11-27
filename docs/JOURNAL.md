@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M5-04
+- Entregue: políticas de foco — `set_urgent` (slice `urgency` + evento `window:urgent`), `set_always_on_top` (z-order + evento) e `cycle_focus`/`alt_tab` com direção `next`/`prev`. `useShell().focusNext/focusPrev` expõem a API no React; eventos documentados no ARCHITECTURE §4.
+- Evidência: `--command-test` com `foot` + `gnome-calculator` aceitou 17 comandos (incluindo os novos) e broadcastou os eventos; `scripts/check.sh` verde.
+- Limitação: always-on-top não persiste após reconexão do cliente.
+
 ### 2026-11-27 · @opencode · M5-03
 - Entregue: restauração de geometria ao sair de maximize/fullscreen (`saved_geometry` por superfície), aplicada tanto a comandos do compositor quanto a requests xdg do cliente.
 - Evidência: `--command-test` com `foot` restaurou `696x494` em `(200,200)`; sonda IPC com `org.gnome.Calculator` (GTK4) restaurou `360x616` em `(240,230)` após maximize/fullscreen, com `restaurado=true` nos logs. `scripts/check.sh` verde.
