@@ -88,6 +88,8 @@ pub fn init_winit(
                     if let Some(shell) = state.shell_window.clone() {
                         state.space.raise_element(&shell, false);
                     }
+                    // ADR-003: aplicar no commit do plano do shell, nunca antes do ack.
+                    state.apply_pending_geometry();
                     let size = backend.window_size();
                     let damage = Rectangle::from_size(size);
 

@@ -1,0 +1,32 @@
+# ADR-003 — Transação de geometria com ack (rascunho)
+
+- **Status:** rascunho (a fechar em M0-10; integração real em M3-04/M5-02)
+- **Data:** 2026-11-26
+- **Contexto:** Spike S4 (M0-07), arrasto contínuo simulado por 10 ciclos `setGeometry`/`ack`.
+
+## Contexto
+
+A moldura da janela é DOM no WebKit (1–2 frames de atraso) e a superfície é desenhada pelo compositor. Aplicar a geometria no Rust no instante do pedido faz a superfície "correr à frente" da moldura. A hipótese é uma transação: o JS pede `setGeometry(id, rect, serial)`, atualiza o DOM, envia `ack(serial)` no `requestAnimationFrame`, e o compositor aplica a geometria pendente no **próximo commit do plano do shell**.
+
+## Decisões do spike
+
+1. **Autoridade:** o compositor guarda `pending_geometry` com serial; `ack` apenas autoriza. A aplicação acontece no redraw (commit do shell), nunca no request nem no ack.
+2. **Serial monotonamente crescente** por transação; um novo `setGeometry` antes do ack é recusado (evita sobreposição de transações).
+3. **Latência medida** do instante do `setGeometry` até a aplicação (µs). O custo observado foi ~3 frames a 60 Hz, constante — sem desalinhamento porque os dois lados só mudam no mesmo commit.
+4. Em produção, o ack virá do `requestAnimationFrame` do SDK JS via `fw-ipc` (M2-01/M3-04); o `mirror`/sprite proxy de otimização fica para depois.
+
+## Evidência (M0-07)
+
+Comando: `cargo run -p fw-compositor -- --geometry-test ./target/debug/fw-shell-host gnome-calculator`
+
+- Ciclos: `set_geometry serial=0 ... pendente` → `ack serial=0` → `geometria aplicada serial=0 em 52964µs (após ack)`; repetido para seriais 1..5.
+- Resumo: `6 aplicações, média=51838µs, máxima=52964µs, sem desalinhamento (apply após ack)`.
+- Cada aplicação usou o mesmo delta `(8,4)`, mantendo a cascata de janelas consistente durante o "arrasto".
+
+Limitação: não foi possível gravar em câmera lenta (sem ferramenta de captura no ambiente — ver ADR-004); a ausência de desalinhamento foi demonstrada pela invariante `apply-after-ack` e pelos logs de serial, não por pixels. O teste visual entra em M3-04/M9-03.
+
+## Consequências
+
+- `fw-ipc` deve carregar `serial` nas mensagens `command`/`ack` (M2-01).
+- `FwState` já expõe `request_geometry`, `ack_pending` e `apply_pending_geometry`; M3-04 substitui o timer por eventos reais do JS.
+- Orçamento: latência alvo ≤ 3 frames (~50 ms a 60 Hz); medir novamente com WebKit real em M9-03.

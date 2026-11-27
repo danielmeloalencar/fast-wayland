@@ -47,7 +47,7 @@ Spike S3 (M0-06): shell desenhado por último sobre 3 clientes em cascata; hit-t
 
 ## 5. Sincronia de geometria (ADR-003 🔬)
 Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) precisam mover juntas.
-**Transação de geometria:** JS envia `setGeometry(id, rect, serial)`; compositor guarda como *pendente*; JS aplica no DOM e, em `requestAnimationFrame`, envia `ack(serial)`; o compositor aplica a geometria pendente no **próximo commit do plano do shell** após o ack. Durante o arrasto o custo é ~2 frames de atraso constante, sem desalinhamento. Otimização futura: "sprite proxy" (compositor move a fatia de textura da moldura junto com a superfície). Aceite: M0-07.
+**Transação de geometria:** JS envia `setGeometry(id, rect, serial)`; compositor guarda como *pendente*; JS aplica no DOM e, em `requestAnimationFrame`, envia `ack(serial)`; o compositor aplica a geometria pendente no **próximo commit do plano do shell** após o ack. Durante o arrasto o custo é ~2 frames de atraso constante, sem desalinhamento. Otimização futura: "sprite proxy" (compositor move a fatia de textura da moldura junto com a superfície). Spike S4 (M0-07): 6 transações aplicadas, média 51,8 ms / máxima 53,0 ms, sempre após ack — rascunho em `docs/adr/ADR-003-geometria.md`. Aceite visual em M3-04/M9-03.
 
 ## 6. IPC e estado (`fw-ipc`)
 - Canal: socket Unix `SOCK_SEQPACKET` privado compositor↔shell-host; shell-host↔JS via `WebKitUserContentManager` (mensagens) e `evaluate_javascript`.

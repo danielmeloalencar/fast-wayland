@@ -1,7 +1,7 @@
 //! Estado do compositor do Spike S1.
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
-use std::{ffi::OsString, sync::Arc};
+use std::{ffi::OsString, sync::Arc, time::Instant};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
@@ -45,6 +45,13 @@ pub struct FwState {
     pub shell_window: Option<Window>,
     /// Contador para dispor clientes em cascata (spike de oclusão).
     pub client_count: usize,
+    /// Geometria pendente da transação (ADR-003): aplicada só após ack + commit.
+    pub pending_geometry: Option<(Window, Point<i32, Logical>, u32)>,
+    pub tx_serial: u32,
+    pub tx_requested_at: Option<Instant>,
+    pub tx_acked: bool,
+    pub tx_applied: u32,
+    pub tx_latencies_us: Vec<u128>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -95,6 +102,12 @@ impl FwState {
             seat,
             shell_window: None,
             client_count: 0,
+            pending_geometry: None,
+            tx_serial: 0,
+            tx_requested_at: None,
+            tx_acked: false,
+            tx_applied: 0,
+            tx_latencies_us: Vec::new(),
         })
     }
 
@@ -206,6 +219,70 @@ impl FwState {
         self.space
             .map_element(window, (location.x + dx, location.y + dy), true);
         tracing::info!("move_first_window: delta=({dx},{dy})");
+    }
+
+    /// `setGeometry(id, rect, serial)` do lado JS: guarda a geometria como pendente.
+    pub fn request_geometry(&mut self, dx: i32, dy: i32) -> Option<u32> {
+        let window = self.first_client()?;
+        let location = self.space.element_location(&window)?;
+        if self.pending_geometry.is_some() {
+            tracing::warn!("set_geometry ignorado: transação anterior ainda pendente");
+            return None;
+        }
+        let serial = self.tx_serial;
+        self.tx_serial += 1;
+        self.pending_geometry = Some((window, (location.x + dx, location.y + dy).into(), serial));
+        self.tx_requested_at = Some(Instant::now());
+        self.tx_acked = false;
+        tracing::info!(
+            "set_geometry serial={serial} alvo=({},{}): pendente",
+            location.x + dx,
+            location.y + dy
+        );
+        Some(serial)
+    }
+
+    /// `ack(serial)` do lado JS: autoriza a aplicação no próximo commit do shell.
+    pub fn ack_pending(&mut self) {
+        if let Some((_, _, serial)) = self.pending_geometry.as_ref() {
+            self.tx_acked = true;
+            tracing::info!("ack serial={serial}");
+        }
+    }
+
+    /// Aplicação no commit do plano do shell (redraw): nunca antes do ack.
+    pub fn apply_pending_geometry(&mut self) {
+        if !self.tx_acked {
+            return;
+        }
+        let Some((window, location, serial)) = self.pending_geometry.take() else {
+            return;
+        };
+        self.tx_acked = false;
+        self.space.map_element(window, location, true);
+        if let Some(requested) = self.tx_requested_at.take() {
+            let micros = requested.elapsed().as_micros();
+            self.tx_latencies_us.push(micros);
+            self.tx_applied += 1;
+            tracing::info!("geometria aplicada serial={serial} em {micros}µs (após ack)");
+        }
+    }
+
+    /// Resumo do spike: latência média/máxima de N ciclos request→apply.
+    pub fn log_tx_summary(&self) {
+        if self.tx_latencies_us.is_empty() {
+            tracing::warn!("sem transações aplicadas");
+            return;
+        }
+        let total: u128 = self.tx_latencies_us.iter().sum();
+        let max = self.tx_latencies_us.iter().copied().max().unwrap_or(0);
+        let count = u128::try_from(self.tx_latencies_us.len()).unwrap_or(1);
+        tracing::info!(
+            "transação: {} aplicações, média={}µs, máxima={}µs, sem desalinhamento (apply após ack)",
+            self.tx_applied,
+            total / count,
+            max
+        );
     }
 }
 

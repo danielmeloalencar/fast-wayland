@@ -40,7 +40,7 @@ done <<'TESTS'
 M0-04|Spike S1: compositor winit + clientes xdg (foco, mover)|cargo run -p fw-compositor -- --selftest gnome-calculator gnome-calculator|sessão aninhada X11/Wayland; 2 clientes xdg; libxkbcommon-dev
 M0-05|Spike S2: shell WebKitGTK fullscreen com alpha sobre cliente|cargo run -p fw-compositor -- ./target/debug/fw-shell-host gnome-calculator|libwebkitgtk-6.0-dev/GTK4 dev instalados; 1 cliente xdg; logs medem alpha/input-region/FPS/RSS
 M0-06|Spike S3: holes, oclusão e hit-test com 3 janelas|cargo run -p fw-compositor -- --holes-test ./target/debug/fw-shell-host gnome-calculator gnome-calculator gnome-calculator|M0-05; logs de hit-test e z-order; captura visual ainda pendente
-M0-07|Spike S4: transação de geometria durante arrasto|fw dev + arrasto contínuo do shell|M0-06; gravação em câmera lenta para medir desalinhamento/latência
+M0-07|Spike S4: transação de geometria (ack) em arrasto contínuo|cargo run -p fw-compositor -- --geometry-test ./target/debug/fw-shell-host gnome-calculator|M0-06; logs request/ack/apply e latência; captura em câmera lenta pendente
 M0-08|Spike S5: DRM/KMS + libseat + libinput no TTY|fw run|TTY real; SSH de outra máquina OU Ctrl+Alt+Shift+Esc + watchdog (M1-09)
 M1-02|Hotplug de monitor, multi-output, escala fracionária|fw run + conectar/desconectar monitores|múltiplas saídas físicas; sem crash
 M1-09|Sessão systemd --user via display manager|fw install-session + login no GDM/SDDM/greetd|unidade systemd e .desktop instaladas; caminho de escape testado

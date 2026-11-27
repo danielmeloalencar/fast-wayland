@@ -55,13 +55,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut clients: Vec<String> = std::env::args().skip(1).collect();
     let mut selftest = false;
     let mut holes_test = false;
-    for flag in ["--selftest", "--holes-test"] {
+    let mut geometry_test = false;
+    for flag in ["--selftest", "--holes-test", "--geometry-test"] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
-            if flag == "--selftest" {
-                selftest = true;
-            } else {
-                holes_test = true;
+            match flag {
+                "--selftest" => selftest = true,
+                "--holes-test" => holes_test = true,
+                _ => geometry_test = true,
             }
         }
     }
@@ -104,6 +105,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar teste de hit-test: {err}");
+        }
+    }
+
+    if geometry_test {
+        let timer = Timer::from_duration(std::time::Duration::from_millis(50));
+        let mut step = 0u32;
+        if let Err(err) = event_loop
+            .handle()
+            .insert_source(timer, move |_, (): &mut (), data| {
+                if step < 20 {
+                    if step % 2 == 0 {
+                        data.state.request_geometry(8, 4);
+                    } else {
+                        data.state.ack_pending();
+                    }
+                    step += 1;
+                    TimeoutAction::ToDuration(std::time::Duration::from_millis(50))
+                } else {
+                    data.state.log_tx_summary();
+                    TimeoutAction::Drop
+                }
+            })
+        {
+            tracing::error!("falha ao agendar teste de geometria: {err}");
         }
     }
 
