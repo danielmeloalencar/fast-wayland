@@ -58,6 +58,9 @@ use crate::{
     CalloopData,
 };
 
+// Flags de estado independentes (lock, dano, ack, captura etc.), não uma máquina
+// de estados mutuamente exclusiva; o allow é deliberado.
+#[allow(clippy::struct_excessive_bools)]
 pub struct FwState {
     /// Configuração efetiva (keymap, repeat, cursor, escalas).
     pub config: config::Config,
@@ -153,6 +156,10 @@ pub struct FwState {
     pub always_on_top: HashSet<String>,
     /// Allowlist do manifesto `fw.config.ts` (M2-07).
     pub permissions: crate::permissions::PermissionSet,
+    /// Overlay do shell capturou o teclado (M3-07).
+    pub keyboard_capture: bool,
+    /// Janela focada antes da captura, restaurada ao liberar.
+    pub focus_before_capture: Option<Window>,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -327,6 +334,8 @@ impl FwState {
             urgent_windows: HashSet::new(),
             always_on_top: HashSet::new(),
             permissions: crate::permissions::PermissionSet::default(),
+            keyboard_capture: false,
+            focus_before_capture: None,
         })
     }
 
@@ -511,6 +520,49 @@ impl FwState {
                 toplevel.send_pending_configure();
             }
         }
+    }
+
+    /// Janela cliente atualmente focada (antes da captura do shell).
+    fn focused_client(&self) -> Option<Window> {
+        let focused = self
+            .seat
+            .get_keyboard()
+            .and_then(|keyboard| keyboard.current_focus())
+            .map(|surface| format!("{:?}", surface.id()))?;
+        self.space
+            .elements()
+            .find(|window| {
+                window
+                    .toplevel()
+                    .is_some_and(|toplevel| Self::surface_id(toplevel.wl_surface()) == focused)
+            })
+            .cloned()
+    }
+
+    /// Overlay/launcher captura o teclado; ao liberar, o foco volta ao cliente (M3-07).
+    pub fn set_keyboard_capture(&mut self, enabled: bool) {
+        if enabled == self.keyboard_capture {
+            return;
+        }
+        if enabled {
+            self.focus_before_capture = self.focused_client();
+            if let Some(shell) = self.shell_window.clone() {
+                self.focus_window(&shell, SERIAL_COUNTER.next_serial());
+            } else {
+                tracing::warn!("captura de teclado pedida sem shell window mapeado");
+            }
+            self.keyboard_capture = true;
+        } else {
+            self.keyboard_capture = false;
+            if let Some(window) = self.focus_before_capture.take() {
+                self.focus_window(&window, SERIAL_COUNTER.next_serial());
+            }
+        }
+        tracing::info!("captura de teclado do shell = {enabled}");
+        self.queue_event(
+            "shell:keyboard-capture",
+            serde_json::json!({"enabled": enabled}),
+        );
     }
 
     /// Marca/desmarca urgência e publica no slice `urgency` (M5-04).

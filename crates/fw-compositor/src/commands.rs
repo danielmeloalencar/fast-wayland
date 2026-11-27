@@ -87,6 +87,9 @@ pub enum Command {
         power: bool,
         lock: bool,
     },
+    SetKeyboardCapture {
+        enabled: bool,
+    },
 }
 
 impl Command {
@@ -110,6 +113,7 @@ impl Command {
             Self::SetAlwaysOnTop { .. } => "set_always_on_top",
             Self::CycleFocus { .. } => "cycle_focus",
             Self::SetPermissions { .. } => "set_permissions",
+            Self::SetKeyboardCapture { .. } => "set_keyboard_capture",
         }
     }
 }
@@ -297,6 +301,11 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
                 lock: set.lock,
             })
         }
+        "set_keyboard_capture" | "setKeyboardCapture" | "capture_keyboard" => {
+            Ok(Command::SetKeyboardCapture {
+                enabled: boolean(args, "enabled")?,
+            })
+        }
         other => Err(CommandError::UnknownCommand(other.to_owned())),
     }
 }
@@ -351,6 +360,10 @@ impl FwState {
             };
             return Ok(json!({"permissions": true}));
         }
+        if let Command::SetKeyboardCapture { enabled } = &command {
+            self.set_keyboard_capture(*enabled);
+            return Ok(json!({"keyboard_capture": enabled}));
+        }
         // Estado persistido não depende de janela: tratado antes da lookup.
         if let Command::SetPersisted { key, value } = &command {
             self.set_persisted(key, value)
@@ -383,7 +396,9 @@ impl FwState {
             | Command::SetUrgent { id, .. }
             | Command::SetAlwaysOnTop { id, .. } => id.clone(),
             Command::SetPersisted { key, .. } | Command::SetShared { key, .. } => key.clone(),
-            Command::CycleFocus { .. } | Command::SetPermissions { .. } => String::new(),
+            Command::CycleFocus { .. }
+            | Command::SetPermissions { .. }
+            | Command::SetKeyboardCapture { .. } => String::new(),
         };
         let window = self
             .window_by_id(&id)
@@ -516,7 +531,8 @@ impl FwState {
             Command::SetPersisted { .. }
             | Command::SetShared { .. }
             | Command::CycleFocus { .. }
-            | Command::SetPermissions { .. } => Ok(json!({})),
+            | Command::SetPermissions { .. }
+            | Command::SetKeyboardCapture { .. } => Ok(json!({})),
         }
     }
 

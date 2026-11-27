@@ -1,5 +1,5 @@
 /** Componentes base do desktop (north-star §2/§7). */
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { useEffect, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { OutputContext, Shell, useShellClient } from "./context.js";
 import { useOutputs } from "./hooks.js";
 
@@ -107,6 +107,15 @@ export interface OverlayProps {
 
 /** Overlay captura teclado/ponteiro quando aberto (M3-07). */
 export function Overlay({ className, onDismiss, captureKeyboard, children }: OverlayProps) {
+  const client = useShellClient();
+  useEffect(() => {
+    void client
+      .command("set_keyboard_capture", { enabled: Boolean(captureKeyboard) })
+      .catch(() => {});
+    return () => {
+      void client.command("set_keyboard_capture", { enabled: false }).catch(() => {});
+    };
+  }, [client, captureKeyboard]);
   return (
     <Layer
       position="overlay"
