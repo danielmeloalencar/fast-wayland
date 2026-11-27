@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · correção visual (feedback do usuário)
+- `fw dev` definia `FW_DEV_URL=http://localhost:5173` mesmo sem Vite, o WebKit caía em `about:blank` e o DOM da página ficava vazio. Agora a CLI só propaga a URL se `FW_DEV_URL` estiver explícito ou se `:5173` estiver realmente aberto; caso contrário usa `fw://hello`.
+- O `WebView` pintava branco por padrão e escondia `foot`/Calculator atrás da área de conteúdo. Aplicado `set_background_color(RGBA(0,0,0,0))` + CSS `window, webview { background: transparent; }` (ADR-004). `set_geometry` agora arredonda coordenadas para inteiros (o parser Rust recusava floats vindos do arrasto do DOM).
+- Evidência: `RUST_LOG=info ./target/debug/fw dev ...` sem Vite → `Vite não detectado em :5173; usando página local fw://hello`, `bridge JS → IPC: ok ...`, `fatia vertical ... dom=200px|geo=200`, sem erros de DOM/geo. `scripts/check.sh` verde.
+- **Validação visual pendente:** confirmar na tela que `foot`/Calculator aparecem dentro do buraco e que a área de conteúdo não está mais branca.
+
 ### 2026-11-27 · @opencode · M9-01
 - Entregue: fuzz determinístico do codec IPC (40k iterações: bytes aleatórios, comprimentos gigantes, JSON com framing) e do parser de comandos (20k nomes/campos aleatórios). Nenhum panic; apenas erros tipados.
 - Evidência: `scripts/check.sh` verde com os novos testes.
