@@ -32,6 +32,11 @@ step "Repo: status.sh (regressão INF-01)"
 scripts/test-status.sh || fail "status.sh regression failed"
 ok "status.sh"
 
+step "Repo: roadmap-lint (INF-02)"
+scripts/roadmap-lint.sh || fail "roadmap lint failed"
+scripts/test-roadmap-lint.sh || fail "roadmap lint regression failed"
+ok "roadmap-lint"
+
 # ── Rust ──────────────────────────────────────────────
 
 step "Rust: cargo fmt --check"
