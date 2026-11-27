@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-02
+- Entregue: `outputs.rs` (escala fracionária por conector, layout lado a lado, reconciliação pura de hotplug Added/Removed/Moved/Resized/Rescaled + 7 testes), `--output-scale`/`--output-test`/`FW_OUTPUT_SCALE`, escala aplicada no output winit e backend DRM reescrito com um `Output` global + surface + damage tracker por conector, VBlank por CRTC, re-scan via `UdevBackend` e frame callbacks filtrados pelo output.
+- Descoberto: Smithay 0.7 expõe `Scale::{Integer,Fractional,Custom}` em `Output::change_current_state`, mas `DrmEvent` só tem VBlank/Error — hotplug precisa vir do `UdevBackend` (`Added/Changed/Removed`) com re-sondagem dos conectores (`get_connector(handle, true)`). CRTCs são escolhidos em ordem (atual → encoders → livres) sem reutilização; GPU adicional é ignorada com aviso (multi-GPU → M9-05). `Output::create_global` devolve `GlobalId` (em `wayland_server::backend`) que precisa ser removido no unplug.
+- Evidência: `target/debug/fw-compositor --output-test` → `output-test: OK`, 2 outputs ao ligar, +DP-2/-DP-2 com 1 mudança cada, rescala sem sobreposição, exit 0; runtime aninhado com `--output-scale=1.5` → `output winit winit-0: 1.5×, 1280x800`, sem panic; `scripts/check.sh` verde.
+- Decisão: nenhuma ADR nova (implementação do que ARCHITECTURE §8 já previa). Backend DRM agora atende clientes Wayland no VBlank (antes desenhava só cor sólida) e remove globals no unplug; falha ao criar um output só loga e é tentada de novo no próximo evento.
+- Limitação: hotplug em monitor físico não executado aqui (ambiente aninhado, sem TTY/SSH seguro); procedimento e pré-requisitos em `scripts/hw-test.sh` (M1-02b) para execução humana. Mensagens EGL `BAD_DISPLAY` no teardown do watchdog são herdadas do spike, não do hotplug.
+- Próximo: M1-03 (seat/libinput/keymap/repeat/cursor temas/cursor-shape).
+
 ### 2026-11-27 · @opencode · M1-01
 - Entregue: `config.rs` (FW_BACKEND, FW_WATCHDOG_SECONDS, FW_XKB_LAYOUT + defaults/testes), `--help`/`--version` e integração da config nos flags do compositor.
 - Descoberto: ajuda/versão precisam ser processadas **antes** de `Display::new`/backend/watchdog — na primeira versão `--help` virava cliente e o processo só saía pelo watchdog (300 s). Corrigido; gambiaras de teste com timeout não são mais necessárias.
