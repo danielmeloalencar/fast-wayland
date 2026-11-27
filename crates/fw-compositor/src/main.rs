@@ -52,6 +52,7 @@ fn usage() {
     println!("  --selftest       move/foca a primeira janela após 2 s");
     println!("  --holes-test      executa hit-test programático após 2 s");
     println!("  --geometry-test   10 ciclos setGeometry/ack com medição de latência");
+    println!("  --xdg-test        max/min/fullscreen + resize xdg com ack (cliente real)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -148,13 +149,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut selftest = false;
     let mut holes_test = false;
     let mut geometry_test = false;
-    for flag in ["--selftest", "--holes-test", "--geometry-test"] {
+    let mut xdg_test = false;
+    for flag in [
+        "--selftest",
+        "--holes-test",
+        "--geometry-test",
+        "--xdg-test",
+    ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
             match flag {
                 "--selftest" => selftest = true,
                 "--holes-test" => holes_test = true,
-                _ => geometry_test = true,
+                "--geometry-test" => geometry_test = true,
+                _ => xdg_test = true,
             }
         }
     }
@@ -232,6 +240,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar teste de geometria: {err}");
+        }
+    }
+
+    if xdg_test {
+        // Exercita os estados e o ciclo configure→ack com um cliente real.
+        let timer = Timer::from_duration(std::time::Duration::from_millis(2000));
+        let mut step = 0u32;
+        if let Err(err) = event_loop
+            .handle()
+            .insert_source(timer, move |_, (): &mut (), data| {
+                match step {
+                    0 => data.state.maximize_first_window(),
+                    1 => data.state.unmaximize_first_window(),
+                    2 => data.state.fullscreen_first_window(),
+                    3 => data.state.unfullscreen_first_window(),
+                    4 => data.state.minimize_first_window(),
+                    5 => data.state.restore_minimized_windows(),
+                    6 => {
+                        data.state.request_resize_first_window(640, 480);
+                    }
+                    7 => data.state.log_xdg_summary(),
+                    _ => {}
+                }
+                step += 1;
+                if step <= 7 {
+                    TimeoutAction::ToDuration(std::time::Duration::from_millis(700))
+                } else {
+                    TimeoutAction::Drop
+                }
+            })
+        {
+            tracing::error!("falha ao agendar teste xdg: {err}");
         }
     }
 
