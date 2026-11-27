@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-04
+- Entregue: `commands.rs` com os nove comandos tipados e `parse_command()` validando campos, tipos e intervalos; `FwState::dispatch_command()` aplica cada comando ao Space/toplevel (incluindo `setGeometry` com serial da transação ADR-003). Aliases `moveToWorkspace`/`setGeometry` aceitos. Flag `--command-test` para validação com cliente real.
+- Evidência: 8 testes unitários (um por comando/grupo, com recusas) e `RUST_LOG=info ./fw-compositor --watchdog-seconds=7 --command-test foot` → `command-test: 11 aceito(s), 2 recusado(s)` (`explode` e `resize` com width 0). `scripts/check.sh` verde.
+- Próximo: M2-05 (registro de keybinds no compositor `Super+1..9` com parâmetro e eventos).
+
 ### 2026-11-27 · @opencode · M2-03
 - Entregue: `model.rs` no compositor com `DesktopState` (windows, workspaces, outputs, urgência), `WindowState`/`WorkspaceState`/`OutputState`/`Geometry`, `diff()` por slice usando `fw_ipc::SlicePatch`, `apply_patch()` simétrico e `snapshot()`. `FwState` passa a manter `model` e `pending_patches`, com `sync_model()` alimentado pelo Space/outputs (foco, minimização, max/fullscreen, escala percentual) e `log_model_summary()` para diagnóstico.
 - Descoberto: `ToplevelStateSet` não é `Copy` dentro do `MutexGuard`, então os flags são clonados antes de consultar; `Window` tem interior mutability e não serve como chave de `HashSet`, trocado por `Vec`.
