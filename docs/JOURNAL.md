@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · fallback de arrasto CSD
+- Confirmado com `RUST_LOG=fw_compositor::handlers::xdg_shell=debug`: o GNOME Calculator **não emite** `xdg_toplevel.move` ao arrastar o headerbar neste ambiente, então o handler do compositor nunca era chamado.
+- Adicionado fallback: botão esquerdo pressionado nos primeiros 48 px de uma janela CSD arma um candidato; após 4 px de movimento vira `begin_grab(window, None, start)`. Botões/texto abaixo disso continuam normais. Flag `--csd-test` sintetiza o gesto.
+- Evidência: `--csd-test foot gnome-calculator` → `csd-test: arrasto armado em (260,242)`, `grab iniciado` na superfície da Calculadora e `geometria aplicada serial=0 ... (após ack)`. `scripts/check.sh` verde.
+- **Validação visual pendente:** arrastar o headerbar da Calculadora com o mouse.
+
 ### 2026-11-27 · @opencode · latência do arrasto reduzida
 - Eventos de input (`window:grab`, captura, etc.) agora são enviados direto para a thread IPC via `FwState::ipc_out`, sem esperar o timer de 16 ms.
 - `ack_pending_serial` aplica a geometria pendente no mesmo instante em que o DOM confirma, em vez de deixar para o próximo tick. Latência medida caiu de ~240 ms (sintético) para **6–17 ms** com WebKit real.
