@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-01
+- Entregue: `@fast-wayland/core` deixa de ser skeleton: `codec.ts` (framing idêntico ao Rust, u32 big-endian + JSON, limite 1 MiB, decoder incremental e validação de mensagens), `state.ts`/`store.ts` (snapshots e patches por slice, `getSnapshot`/`subscribe` para `useSyncExternalStore`, `select` com cache e patches inversos), `client.ts` (`hello`/`hello_ok`, comandos correlacionados com timeout, eventos, `holes`/`ack` e `commandOptimistic` com rollback). `MockTransport` em memória nos testes.
+- Descoberto: rollback otimista precisa restaurar o valor anterior de um `set` (não apenas remover a chave), senão `false` vira `undefined`. Corrigido e coberto por teste.
+- Evidência: `pnpm --filter @fast-wayland/core run typecheck/build/test` → 15 testes OK (codec 3, client 6, store 4, skeleton 2); `scripts/check.sh` verde.
+- Próximo: M4-02 (`fw-mock` como pacote reutilizável) e M4-06 (layouts puros), em paralelo à fatia M3-01/M3-09.
+
 ### 2026-11-27 · @opencode · M2-05
 - Entregue: `keybinds.rs` com parser/validação de combinações (`Super+1..9`, `Super+Shift+Left`), registry no `FwState` e matching exato de modificadores por keycode. `process_input_event` intercepta o atalho **antes** do seat (não vaza para o cliente focado), preservando `Ctrl+Alt+Shift+Esc`. `Super+n` troca o workspace ativo no modelo (1..9 placeholders até M5-01) e enfileira `fw_ipc::Message::Event { name: "keybind", data: { combo, key, n } }` — fila limitada a 64 eventos para não crescer com shell travado. Flag `--keybind-test` com `foot`.
 - Descoberto: o compositor ainda não tem socket IPC (M3-01); a ponte vai drenar `drain_events()`. Clippy exigiu `allow(clippy::struct_excessive_bools)` documentado em `Modifiers` (quatro bits independentes) e braços explícitos em vez de `_`.
