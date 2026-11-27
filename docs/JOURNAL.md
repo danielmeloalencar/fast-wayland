@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-05
+- Entregue: `keybinds.rs` com parser/validação de combinações (`Super+1..9`, `Super+Shift+Left`), registry no `FwState` e matching exato de modificadores por keycode. `process_input_event` intercepta o atalho **antes** do seat (não vaza para o cliente focado), preservando `Ctrl+Alt+Shift+Esc`. `Super+n` troca o workspace ativo no modelo (1..9 placeholders até M5-01) e enfileira `fw_ipc::Message::Event { name: "keybind", data: { combo, key, n } }` — fila limitada a 64 eventos para não crescer com shell travado. Flag `--keybind-test` com `foot`.
+- Descoberto: o compositor ainda não tem socket IPC (M3-01); a ponte vai drenar `drain_events()`. Clippy exigiu `allow(clippy::struct_excessive_bools)` documentado em `Modifiers` (quatro bits independentes) e braços explícitos em vez de `_`.
+- Evidência: `RUST_LOG=info timeout 12s ./target/debug/fw-compositor --watchdog-seconds=6 --keybind-test foot` → app `foot` focado, `Super+3/7/9 interceptado com app focado e sem shell`, workspace ativo 3→7→9, eventos com `n=3/7/9`; 4 testes novos + 39 no bin; `scripts/check.sh` verde.
+- Próximo: fatia vertical M3-01/M3-09 (shell host + ponte IPC + decoração HTML de 1 janela) e, em paralelo, M4-01/M4-02/M4-06.
+
 ### 2026-11-27 · @opencode · INF-04
 - Entregue: ADR-000 corrigido (driver real 620.70.10, não 550.163.01) com seção de auditoria: `nvidia-smi` (KMD 620.70.10, UMD CUDA 13.5), `/sys/module/nvidia/version`, `/proc/driver/nvidia/version`, `dpkg -l`/`apt-cache policy` (origem: repo CUDA da NVIDIA para Debian 13, módulo aberto via DKMS, resíduos `rc` 550.163.01), `nvidia-drm.modeset=Y`, `glxinfo -B` 4.6.0. `modinfo` e `vulkaninfo` ausentes — registrado. WebKitGTK agora 2.54.3 (upgrade via stable-security).
 - Descoberto: não há divergência userspace/kernel; a versão antiga do ADR vinha de pacotes Debian stable apenas com resíduos de configuração. `fw doctor` agora lê `/sys/module/nvidia/version` (fallback `/proc/driver/nvidia/version`), reporta userspace via `nvidia-smi`/modeset e avisa se divergirem — 2 testes novos em `crates/fw-cli/src/lib.rs`.
