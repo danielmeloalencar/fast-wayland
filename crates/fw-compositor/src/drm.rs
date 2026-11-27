@@ -34,7 +34,7 @@ use smithay::{
 };
 
 use crate::{
-    cursor,
+    cursor, handlers,
     outputs::{self, ConnectorInfo, LogicalOutput, OutputChange, ScaleConfig},
     CalloopData, FwState,
 };
@@ -135,6 +135,18 @@ fn draw_output(
     };
     out.surface
         .queue_buffer(Some(result.sync.clone()), result.damage.cloned(), ())?;
+
+    let surfaces: Vec<_> = data
+        .state
+        .space
+        .elements()
+        .filter_map(|window| {
+            window
+                .toplevel()
+                .map(|toplevel| toplevel.wl_surface().clone())
+        })
+        .collect();
+    handlers::render_protocols::present_frames(&out.output, surfaces, 0);
 
     let output_geometry = data.state.space.output_geometry(&out.output);
     for window in data.state.space.elements() {

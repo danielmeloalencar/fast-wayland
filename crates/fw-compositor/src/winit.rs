@@ -13,7 +13,7 @@ use smithay::{
     utils::{Rectangle, Transform},
 };
 
-use crate::{cursor, outputs, CalloopData, FwState};
+use crate::{cursor, handlers, outputs, CalloopData, FwState};
 
 // Estrutura espelha `smallvil/src/winit.rs` (v0.7.0); manter o callback inteiro
 // aqui evita espalhar a lógica de redraw do spike entre vários helpers.
@@ -149,6 +149,17 @@ pub fn init_winit(
                     if let Err(err) = backend.submit(Some(&[damage])) {
                         tracing::error!("submit falhou: {err}");
                     }
+
+                    let surfaces: Vec<_> = state
+                        .space
+                        .elements()
+                        .filter_map(|window| {
+                            window
+                                .toplevel()
+                                .map(|toplevel| toplevel.wl_surface().clone())
+                        })
+                        .collect();
+                    handlers::render_protocols::present_frames(&output, surfaces, 0);
 
                     for window in state.space.elements() {
                         window.send_frame(
