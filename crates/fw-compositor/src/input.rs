@@ -99,7 +99,7 @@ impl FwState {
                 let pos = event.position_transformed(output_geo.size) + output_geo.loc.to_f64();
                 let serial = SERIAL_COUNTER.next_serial();
                 if let Some(pointer) = self.seat.get_pointer() {
-                    let under = self.surface_under(pos);
+                    let under = self.surface_under_with_holes(pos);
                     pointer.motion(
                         self,
                         under,
@@ -124,11 +124,10 @@ impl FwState {
                         .get_pointer()
                         .is_some_and(|pointer| !pointer.is_grabbed())
                 {
-                    if let Some((window, _location)) = self.seat.get_pointer().and_then(|pointer| {
-                        self.space
-                            .element_under(pointer.current_location())
-                            .map(|(window, location)| (window.clone(), location))
-                    }) {
+                    let under = self.seat.get_pointer().and_then(|pointer| {
+                        self.window_under_with_holes(pointer.current_location())
+                    });
+                    if let Some(window) = under {
                         self.focus_window(&window, serial);
                     } else {
                         self.clear_focus(serial);
@@ -196,7 +195,7 @@ impl FwState {
                     delta_unaccel: event.delta_unaccel(),
                     utime: event.time(),
                 };
-                let under = self.surface_under(pointer.current_location());
+                let under = self.surface_under_with_holes(pointer.current_location());
                 pointer.relative_motion(self, under, &motion);
                 pointer.frame(self);
             }

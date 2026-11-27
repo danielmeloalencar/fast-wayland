@@ -86,6 +86,18 @@ const HTML: &str = r#"<!doctype html>
     try { await window.fw.command("close", { id }); }
     catch (error) { $("event").textContent = "comando recusado: " + error.message; }
   });
+  function sendHoles() {
+    const rects = [".panel", '#close'].map((selector) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const r = element.getBoundingClientRect();
+      return { x: Math.round(r.left), y: Math.round(r.top),
+               width: Math.round(r.width), height: Math.round(r.height) };
+    }).filter((r) => r && r.width > 0 && r.height > 0);
+    if (rects.length) window.fw.holes("main", rects);
+  }
+  window.addEventListener("load", () => setTimeout(sendHoles, 300));
+  window.addEventListener("resize", sendHoles);
   render();
 </script>
 </body>
@@ -129,20 +141,20 @@ fn parse_regions() -> Vec<RectangleInt> {
     }
 }
 
-fn install_input_region(window: &gtk4::ApplicationWindow) {
+fn install_input_region(window: &gtk4::ApplicationWindow, rects: &[RectangleInt]) {
     let Some(surface) = window.surface() else {
         tracing::warn!("surface GDK indisponível; input region não aplicada");
         return;
     };
     let region = Region::create();
-    for rect in parse_regions() {
-        if let Err(err) = region.union_rectangle(&rect) {
+    for rect in rects {
+        if let Err(err) = region.union_rectangle(rect) {
             tracing::warn!("falha ao construir input region: {err}");
             return;
         }
     }
     surface.set_input_region(&region);
-    tracing::info!("set_input_region aplicado ao output");
+    tracing::info!("set_input_region: {} retângulo(s) aplicado(s)", rects.len());
 }
 
 fn log_measurements(window: &gtk4::ApplicationWindow) {
@@ -174,6 +186,8 @@ fn log_measurements(window: &gtk4::ApplicationWindow) {
     });
 }
 
+// Configuração da página e do bridge de um output, mantida junta para clareza.
+#[allow(clippy::too_many_lines)]
 fn build_window(
     app: &gtk4::Application,
     output_index: usize,
@@ -209,6 +223,18 @@ fn build_window(
 
     match ShellBridge::connect(&webview) {
         Ok(bridge) => {
+            let weak_window = window.downgrade();
+            bridge.borrow_mut().set_holes_handler(move |regions| {
+                let rects: Vec<RectangleInt> = regions
+                    .iter()
+                    .map(|region| {
+                        RectangleInt::new(region.x, region.y, region.width, region.height)
+                    })
+                    .collect();
+                if let Some(window) = weak_window.upgrade() {
+                    install_input_region(&window, &rects);
+                }
+            });
             let weak = ipc::BridgeRef::clone(&Rc::downgrade(&bridge));
             content.connect_script_message_received(None, move |_, value| {
                 let Some(message) = ipc::parse_from_js(value) else {
@@ -284,7 +310,7 @@ fn build_window(
     let weak = window.downgrade();
     glib::idle_add_local_once(move || {
         if let Some(window) = weak.upgrade() {
-            install_input_region(&window);
+            install_input_region(&window, &parse_regions());
         }
     });
     log_measurements(&window);

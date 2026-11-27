@@ -9,6 +9,7 @@ mod cursor;
 mod damage;
 mod drm;
 mod handlers;
+mod holes;
 mod input;
 mod ipc;
 mod keybinds;
@@ -261,12 +262,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     send_ipc(&data.ipc_out, &Message::CommandResult { id, ok, result });
                 }
                 Message::Holes { output, regions } => {
-                    data.state.shell_regions = regions;
-                    data.state.invalidate();
-                    tracing::info!(
-                        "IPC: {} região(ões) do shell em {output}",
-                        data.state.shell_regions.len()
-                    );
+                    data.state.set_holes(regions.clone());
+                    // Eco para o shell aplicar a mesma input region (ADR-004).
+                    send_ipc(&data.ipc_out, &Message::Holes { output, regions });
                 }
                 Message::Ack { serial } => {
                     if u64::from(data.state.tx_serial) == serial {

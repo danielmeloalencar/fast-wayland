@@ -32,3 +32,11 @@ Limitação: não há ferramenta de captura de tela neste ambiente; o z-order fo
 - `fw-shell-host` aceita `--regions` e o compositor conhece os mesmos retângulos (SPK-01).
 - M3-03 deve substituir o argumento por mensagem `holes` no IPC e implementar `mirror`.
 - M4-03/M4-04 devem gerar o `clip-path` no SDK para o caso de molduras DOM sobrepostas.
+
+## Produção (M3-03, 2026-11-27)
+
+- O contrato `--regions` foi substituído pela mensagem IPC `holes`: a página `fw://hello` mede os retângulos visíveis com `getBoundingClientRect()` e envia `fw.holes(output, regions)`. O compositor guarda as regiões, recalcula o hit-test e devolve `holes` ao shell, que aplica `set_input_region` no GDK.
+- `surface_under_with_holes`/`window_under_with_holes` percorrem a z-order da frente para trás; quando o ponto cai num buraco, o shell é ignorado e o cliente abaixo recebe ponteiro/foco. O shell continua desenhado por último (oclusão pelo domínio do DOM).
+- Identidade do shell: `app_id = dev.fastwayland.shell` (o valor `dev.fastwayland.shell.spike` era temporário).
+- Evidência aninhada (`--holes-test`, `foot` + shell host): `holes: 2 região(ões) visível(is) recebida(s)`, `set_input_region: 2 retângulo(s) aplicado(s)` (também via eco IPC), `hit-test buraco (250,240): cliente` e `hit-test painel (126,110): shell`, sem crash. Captura visual da oclusão permanece em HW-09/M3-09.
+- Testes unitários puros em `crates/fw-compositor/src/holes.rs` cobrem fronteira `half-open` e o caso "sem regiões ⇒ tudo é buraco".

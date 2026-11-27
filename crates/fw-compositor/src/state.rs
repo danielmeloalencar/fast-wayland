@@ -320,6 +320,65 @@ impl FwState {
             })
     }
 
+    /// Janela de cliente sob o ponteiro, ignorando o shell dentro dos buracos.
+    // Coordenadas lógicas do ponteiro são convertidas para inteiros apenas no
+    // teste de contenção da geometria (a precisão subpixel não afeta o alvo).
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn window_under_with_holes(&self, pos: Point<f64, Logical>) -> Option<Window> {
+        let px = pos.x as i32;
+        let py = pos.y as i32;
+        for window in self.space.elements().rev() {
+            if self.shell_window.as_ref() == Some(window)
+                && !crate::holes::covered(&self.shell_regions, pos.x, pos.y)
+            {
+                continue;
+            }
+            let geometry = self.space.element_geometry(window)?;
+            if px >= geometry.loc.x
+                && px < geometry.loc.x + geometry.size.w
+                && py >= geometry.loc.y
+                && py < geometry.loc.y + geometry.size.h
+            {
+                return Some(window.clone());
+            }
+        }
+        None
+    }
+
+    /// Substitui as regiões visíveis do shell recebidas por IPC (ADR-004).
+    /// Os buracos são o complemento; o shell usa as mesmas regiões para o
+    /// `input_region` do GDK.
+    pub fn set_holes(&mut self, regions: Vec<fw_ipc::Region>) {
+        tracing::info!(
+            "holes: {} região(ões) visível(is) recebida(s)",
+            regions.len()
+        );
+        self.shell_regions = regions;
+        self.invalidate();
+    }
+
+    /// Hit-test respeitando os buracos: num buraco, o shell é ignorado e o
+    /// cliente abaixo dele recebe o ponteiro (ADR-004).
+    pub fn surface_under_with_holes(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        for window in self.space.elements().rev() {
+            if self.shell_window.as_ref() == Some(window)
+                && !crate::holes::covered(&self.shell_regions, pos.x, pos.y)
+            {
+                continue;
+            }
+            let location = self.space.element_location(window).unwrap_or_default();
+            if let Some((surface, local)) =
+                window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+            {
+                return Some((surface, (local + location).to_f64()));
+            }
+        }
+        None
+    }
+
     /// Primeira janela que não é o shell host.
     pub fn first_client(&self) -> Option<Window> {
         let shell_surface = self
@@ -338,15 +397,43 @@ impl FwState {
             .cloned()
     }
 
-    /// Hit-test programático: ponto no buraco deve cair num cliente; ponto no painel, no shell.
+    /// Hit-test programático: ponto no buraco deve cair num cliente; ponto no
+    /// painel, no shell. Usa as regiões recebidas por IPC quando disponíveis.
     pub fn log_hit_test(&self) {
         let shell_surface = self
             .shell_window
             .as_ref()
             .and_then(Window::toplevel)
             .map(|toplevel| toplevel.wl_surface().clone());
-        for (label, x, y) in [("buraco", 250.0, 240.0), ("painel", 30.0, 30.0)] {
-            if let Some((surface, _)) = self.surface_under((x, y).into()) {
+        let regions = if self.shell_regions.is_empty() {
+            vec![fw_ipc::Region {
+                x: 24,
+                y: 24,
+                width: 420,
+                height: 90,
+            }]
+        } else {
+            self.shell_regions.clone()
+        };
+        let panel = regions.first().map_or((30.0, 30.0), |region| {
+            (
+                f64::from(region.x + region.width / 2),
+                f64::from(region.y + region.height / 2),
+            )
+        });
+        let mut hole = (250.0, 240.0);
+        if crate::holes::covered(&regions, hole.0, hole.1) {
+            'search: for y in (10..1000).step_by(40) {
+                for x in (10..1000).step_by(40) {
+                    if !crate::holes::covered(&regions, f64::from(x), f64::from(y)) {
+                        hole = (f64::from(x), f64::from(y));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        for (label, x, y) in [("buraco", hole.0, hole.1), ("painel", panel.0, panel.1)] {
+            if let Some((surface, _)) = self.surface_under_with_holes((x, y).into()) {
                 let target = if shell_surface.as_ref() == Some(&surface) {
                     "shell"
                 } else {

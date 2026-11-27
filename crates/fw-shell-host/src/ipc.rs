@@ -12,7 +12,7 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use fw_ipc::{Codec, Message};
+use fw_ipc::{Codec, Message, Region};
 use gtk4::glib::{source::SourceId, ControlFlow, IOCondition};
 use webkit6::{prelude::*, WebView};
 
@@ -47,12 +47,17 @@ pub const BOOTSTRAP_JS: &str = r#"
 })();
 "#;
 
+/// Callback que aplica as regiões visíveis ao `input_region` do output.
+type HolesHandler = Box<dyn Fn(&[Region])>;
+
 /// Conexão IPC associada a um `WebView` (um por output).
 pub struct ShellBridge {
     stream: UnixStream,
     codec: Codec,
     webview: WebView,
     source: Option<SourceId>,
+    /// Aplicação da input region no window do output (ADR-004).
+    on_holes: Option<HolesHandler>,
 }
 
 impl ShellBridge {
@@ -66,6 +71,7 @@ impl ShellBridge {
             codec: Codec::new(),
             webview: webview.clone(),
             source: None,
+            on_holes: None,
         }));
         let weak = Rc::downgrade(&bridge);
         let fd = bridge.borrow().stream.as_raw_fd();
@@ -83,6 +89,11 @@ impl ShellBridge {
         })?;
         tracing::info!("IPC: shell conectado ao compositor");
         Ok(bridge)
+    }
+
+    /// Registra o callback que aplica as regiões visíveis ao `input_region`.
+    pub fn set_holes_handler(&mut self, handler: impl Fn(&[Region]) + 'static) {
+        self.on_holes = Some(Box::new(handler));
     }
 
     /// Envia uma mensagem do JS para o compositor.
@@ -115,6 +126,11 @@ impl ShellBridge {
                         match self.codec.decode_next() {
                             Ok(Some(message)) => {
                                 tracing::debug!("IPC: mensagem {message:?}");
+                                if let Message::Holes { regions, .. } = &message {
+                                    if let Some(handler) = &self.on_holes {
+                                        handler(regions);
+                                    }
+                                }
                                 self.deliver(&message);
                             }
                             Ok(None) => break,
