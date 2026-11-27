@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# scripts/hw-test.sh — inventário dos testes que exigem hardware real/TTY.
+# Por padrão APENAS lista: testes de DRM/KMS nunca são disparados automaticamente.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$ROOT"
+
+usage() {
+  cat <<'USAGE'
+Uso: scripts/hw-test.sh [--list|--help]
+
+  --list   lista os testes que exigem hardware (padrão)
+  --help   mostra esta ajuda
+
+Nenhum teste é executado por este script. Execute manualmente, um de cada vez,
+seguindo os pré-requisitos de segurança impressos na lista.
+USAGE
+}
+
+case "${1:---list}" in
+  --help|-h) usage; exit 0 ;;
+  --list) ;;
+  *) echo "hw-test.sh: opção desconhecida: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+echo "Testes de hardware (fora do scripts/check.sh) — $(date +%F)"
+echo
+echo "SEGURANÇA (AGENTS.md): antes de qualquer teste em TTY/DRM, garanta SSH de"
+echo "outra máquina OU o atalho Ctrl+Alt+Shift+Esc e o watchdog ativos. Nunca"
+echo "teste DRM/KMS novo sem caminho de volta para o TTY."
+echo
+
+while IFS='|' read -r id title command prereq; do
+  printf '%-8s %s\n' "$id" "$title"
+  printf '         comando:  %s\n' "$command"
+  printf '         pré-req:   %s\n\n' "$prereq"
+done <<'TESTS'
+M0-04|Spike S1: compositor winit + clientes xdg (foco, mover)|cargo run -p fw-compositor (fw dev quando existir)|sessão aninhada X11/Wayland; foot ou weston-terminal
+M0-05|Spike S2: shell WebKitGTK fullscreen com alpha sobre cliente|cargo run -p fw-shell-host (crate criada na M0-05)|M0-05; WebKitGTK 6.0; captura de tela para medir alpha/FPS/RSS
+M0-06|Spike S3: holes, oclusão e hit-test com 3 janelas|fw dev + página de teste do shell|M0-05; overlay e janelas sobrepostas; captura para conferir z-order
+M0-07|Spike S4: transação de geometria durante arrasto|fw dev + arrasto contínuo do shell|M0-06; gravação em câmera lenta para medir desalinhamento/latência
+M0-08|Spike S5: DRM/KMS + libseat + libinput no TTY|fw run|TTY real; SSH de outra máquina OU Ctrl+Alt+Shift+Esc + watchdog (M1-09)
+M1-02|Hotplug de monitor, multi-output, escala fracionária|fw run + conectar/desconectar monitores|múltiplas saídas físicas; sem crash
+M1-09|Sessão systemd --user via display manager|fw install-session + login no GDM/SDDM/greetd|unidade systemd e .desktop instaladas; caminho de escape testado
+M5-06|Gate G2: north-star-demo em hardware real|fw run (examples/north-star-demo)|G2; demonstração gravada no JOURNAL
+W11-15|Gate G3: uso diário do examples/win11 por uma semana|fw run (examples/win11) por 7 dias|todas as tarefas W11; lista de bugs zerada ou registrada
+M9-05|Matriz HiDPI misto, multi-GPU, VRR, tearing|fw run em cada combinação de hardware|múltiplos monitores/GPUs; notas sobre NVIDIA
+TESTS
+
+echo "Fim da lista. Registre evidência (saída/medição/foto) no tasks/<ID>.md e no JOURNAL."
