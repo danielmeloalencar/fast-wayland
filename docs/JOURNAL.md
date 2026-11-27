@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-06
+- Entregue: plano do shell no compositor (shell elevado no redraw, `shell_window`), contrato `--regions` entre compositor e `fw-shell-host`, 3 clientes em cascata e hit-test programático (`--holes-test`). ADR-004 em rascunho.
+- Descoberto: GTK rejeita argumentos desconhecidos em `app.run()` — foi preciso filtrar `--regions` e chamar `run_with_args`. `app_id` chega vazio no `new_toplevel`; o reconhecimento do shell acontece em `app_id_changed`.
+- Evidência: `hit-test buraco (250,240): cliente`, `hit-test painel (30,30): shell`, 4 toplevels (shell + 3 clientes), `set_input_region: 2 retângulos`; z-order correto por ordem de desenho.
+- Limitação: GNOME Shell `Screenshot` negou acesso e `xwd -root` falhou (`BadMatch`), então não há captura de tela; aceite de z-order ficou demonstrado por ordem de desenho + hit-test. Captura visual fica para M3-03.
+- Decisão: `--regions` é temporário; vira mensagem `holes` no `fw-ipc` (M2/M3). `clip-path` do SDK entra em M4.
+- Pendente: M0-07 (transação de geometria).
+
 ### 2026-11-26 · @opencode · M0-05
 - Entregue: crate `fw-shell-host` (GTK4 0.10.3 + webkit6 0.5.0) com página local `fw://spike/index.html` e CSP restritiva, fundo transparente e `set_input_region`; compositor reconhece o host pelo `app_id`. ADR-001 em rascunho compara B (host separado) × A (WPE embutido).
 - Descoberto: GTK4 removeu `set_app_paintable`/`set_visual` — transparência vem de superfície ARGB + CSS `window { background: transparent; }`. `gdk_display_supports_input_shapes() == true`. `gtk4 0.11.x` exige Rust 1.92, por isso 0.10.3.
