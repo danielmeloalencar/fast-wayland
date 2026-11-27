@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-03
+- Entregue: buracos em produção (ADR-004). A página `fw://hello` mede os retângulos visíveis com `getBoundingClientRect()` e envia `holes` por IPC; o compositor guarda as regiões, ecoa para o shell aplicar `set_input_region` no GDK e usa hit-test com buracos (`surface_under_with_holes`/`window_under_with_holes`) para ponteiro e foco. Módulo puro `holes.rs` com testes de fronteira.
+- Descoberto: `"#close"` dentro da string bruta `r#"..."#` do HTML encerrava a string Rust precocemente — trocado por aspas simples no JS.
+- Evidência: `RUST_LOG=info timeout 15s ./target/debug/fw-compositor --watchdog-seconds=9 --holes-test foot ./target/debug/fw-shell-host` → `holes: 2 região(ões) visível(is) recebida(s)`, `set_input_region: 2 retângulo(s)`, `hit-test buraco (250,240): cliente`, `hit-test painel (126,110): shell`; 43 testes no bin; `scripts/check.sh` verde.
+- Próximo: M3-09 (fatia vertical: moldura HTML decorando `foot` com botões via comandos) e M4-03/M4-04.
+
 ### 2026-11-27 · @opencode · M3-01
 - Entregue: ponte IPC real (`crates/fw-compositor/src/ipc.rs` + `crates/fw-shell-host/src/ipc.rs`). O compositor publica `FW_IPC_SOCKET`, envia snapshot ao conectar, faz broadcast de patches/eventos a cada 16 ms e valida comandos no estado; um timer separado não bloqueia o shell. O shell host cria uma janela por monitor GDK com `fw://hello/index.html`, CSP `default-src 'none'`, bridge `window.fw`/`__fwReceive` e app_id privilegiado `dev.fastwayland.shell`.
 - Descoberto: uma única leitura do socket pode trazer vários frames; o consumer precisa drenar o codec antes de ler de novo. `connect_script_message_received` do webkit6 0.5 exige `world_name` como primeiro argumento.
