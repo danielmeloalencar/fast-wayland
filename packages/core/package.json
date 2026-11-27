@@ -1,0 +1,20 @@
+{
+  "name": "@fast-wayland/core",
+  "version": "0.1.0",
+  "description": "Core SDK: IPC client, store, layouts, geometry, occlusion, generated types",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test dist/tests/",
+    "lint": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.7.3"
+  }
+}

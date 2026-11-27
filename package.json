@@ -1,0 +1,16 @@
+{
+  "name": "fast-wayland",
+  "private": true,
+  "description": "SDK for building Wayland compositors and desktops with JavaScript/HTML/CSS",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "check": "pnpm -r run typecheck && pnpm -r run test",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "lint": "pnpm -r run lint"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  }
+}
