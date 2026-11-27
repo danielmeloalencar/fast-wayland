@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-08 (bloqueio de ambiente)
+- Sintoma: este agente roda dentro de uma sessão Wayland/GNOME (`WAYLAND_DISPLAY=wayland-0`, `DISPLAY=:0`), sem acesso a TTY real, sem SSH de outra máquina confirmado e sem watchdog/atalho de emergência ativos.
+- Hipótese: o backend DRM/KMS exigiria trocar de VT e assumir o controle do console; uma falha poderia deixar a máquina sem saída gráfica.
+- Decisão: **não** testar DRM/KMS aqui. M0-08 marcada `[!]` no ROADMAP com o motivo. Pré-requisito para retomar: rodar num TTY com `Ctrl+Alt+Shift+Esc` + watchdog (M1-09) e SSH de outra máquina, conforme AGENTS.md.
+- Não afeta M0-09 (depende de M0-07, já feita); mas M0-10/G0 dependem de M0-08.
+
 ### 2026-11-26 · @opencode · M0-07
 - Entregue: transação de geometria em `FwState` (`pending_geometry` + serial + `tx_acked`), aplicação no redraw (commit do shell) e teste contínuo `--geometry-test` com 10 ciclos request/ack. ADR-003 em rascunho.
 - Evidência: `set_geometry serial=N ... pendente` → `ack serial=N` → `geometria aplicada ... após ack`; resumo `6 aplicações, média=51838µs, máxima=52964µs, sem desalinhamento (apply após ack)` — ~3 frames a 60 Hz, constante.
