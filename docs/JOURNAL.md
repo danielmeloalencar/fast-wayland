@@ -3,6 +3,14 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-04
+- Entregue: `xdg-decoration` SSD (`XdgDecorationState`/`XdgDecorationHandler`), configure inicial antes do primeiro commit, estados maximize/unmaximize/fullscreen/unfullscreen/minimize com `ToplevelState`+bounds, popup `unconstrain` com `send_pending_configure` e `reposition_request` com `send_repositioned`, popup grabs com `PopupKeyboardGrab`/`PopupPointerGrab`, e `--xdg-test` (sequência de estados + resize 640×480 com ack medido no commit).
+- Descoberto: no Smithay 0.7 os métodos são `maximize_request`/`fullscreen_request` (não `request_*`) e os defaults só reenviam configure — sem `with_pending_state` o cliente nunca fica sabendo que foi maximizado. `minimize` não é um `xdg_toplevel::State`: é política do compositor (aqui: unmap do `Space`). O ack do resize xdg (`ack_configure` + commit) é distinto do ack do ADR-003 (IPC JS). Firefox só entrou no compositor com `-no-remote --profile` isolado e `WAYLAND_DISPLAY` explícito (havia instância na GNOME).
+- Evidência: `--xdg-test` com foot/gnome-calculator → `app_id` `"foot"`/`"org.gnome.Calculator"`, SSD oferecido e aceito, estados aplicados, resize `640x480` acked e `aplicado no commit: 640x480`; weston-terminal → `643x475` (quantização do terminal); Firefox ESR → `app_id "firefox-esr"`, resize `640x480` acked e aplicado. `check.sh` verde.
+- Decisão: nenhuma ADR nova; ADR-003 segue separada do configure/ack xdg. Arrasto interativo fica em M5-02; restauração avançada de minimize em M5-03.
+- Limitação: Qt não estava instalado neste ambiente; os testes cobriram GTK4 (`gnome-calculator`), foot, weston-terminal e Firefox ESR. Validação visual/pixels segue pendente (M3-03).
+- Próximo: M1-05 (z-order, foco, ativação, pointer-constraints, relative-pointer).
+
 ### 2026-11-27 · @opencode · M1-03
 - Entregue: seat configurável (`FW_XKB_LAYOUT=br(abnt2)`, `FW_XKB_OPTIONS`, `FW_KEYBOARD_REPEAT_DELAY/RATE`) e `FW_CURSOR_THEME/SIZE`; novo `cursor.rs` com loader Xcursor + cache + elementos de render (surface/nomeado) e hotspot; protocolo `wp_cursor_shape_v1` (`CursorShapeManagerState` + `delegate_cursor_shape!` + `TabletSeatHandler`) ligado ao `SeatHandler::cursor_image`; cursor desenhado acima das janelas nos backends winit e DRM.
 - Descoberto: Smithay 0.7 **não** tem loader de tema e não expõe `CursorShapeSurfaceData`/`WaylandCursorSurface` — `CursorImageStatus::Named` só carrega o nome Xcursor; `wayland-cursor` exige conexão client-side. Solução: dependência exata `xcursor =0.3.11` (já resolvida no lockfile) lendo arquivos do tema + `MemoryRenderBuffer`/`ImportMem`; `Fourcc::Abgr8888` com `pixels_rgba` casa com GL_RGBA no GLES do Smithay. O hook de forma é `SeatHandler::cursor_image`, disparado pelo `set_shape` com validação de serial.
