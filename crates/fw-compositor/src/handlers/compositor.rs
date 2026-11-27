@@ -18,7 +18,7 @@ use smithay::{
     },
 };
 
-use super::xdg_shell;
+use super::{desktop_protocols, xdg_shell};
 use crate::{state::ClientState, FwState};
 
 impl CompositorHandler for FwState {
@@ -50,6 +50,11 @@ impl CompositorHandler for FwState {
             }
         }
         xdg_shell::handle_commit(&mut self.popups, &self.space, surface);
+        // Layer surfaces podem ter mudado de geometria (ex.: waybar reposicionou).
+        for output in self.space.outputs() {
+            desktop_protocols::arrange_layers(output);
+        }
+        desktop_protocols::cleanup_lock_surfaces(self);
 
         // O configure xdg foi acked; a geometria efetiva muda no commit do buffer.
         if self.resize_acked_surface.as_ref() == Some(surface) {

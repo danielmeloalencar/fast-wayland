@@ -39,6 +39,13 @@ impl FwState {
     // categorias de evento juntas facilita a comparação com a referência.
     #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)]
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        // Qualquer evento de input reinicia os timers de `ext-idle-notify` (M1-08).
+        if !matches!(
+            event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            self.notify_activity();
+        }
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();

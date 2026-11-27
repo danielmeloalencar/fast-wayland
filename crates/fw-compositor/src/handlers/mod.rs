@@ -2,6 +2,7 @@
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
 mod compositor;
+pub(crate) mod desktop_protocols;
 pub(crate) mod render_protocols;
 mod selection;
 mod xdg_shell;

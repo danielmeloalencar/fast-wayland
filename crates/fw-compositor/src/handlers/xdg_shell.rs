@@ -53,6 +53,9 @@ impl XdgShellHandler for FwState {
             tracing::info!("novo xdg_toplevel mapeado: {app_id:?} em {location:?}");
         }
         self.apply_fractional_scale(surface.wl_surface());
+        // Publica a janela no ext-foreign-toplevel-list (M1-08).
+        let title = handlers::desktop_protocols::toplevel_title(&surface);
+        handlers::desktop_protocols::announce_toplevel(self, surface.wl_surface(), &title, &app_id);
         // Pelo protocolo o configure inicial deve chegar ANTES do primeiro commit.
         surface.send_configure();
         if !privileged {
@@ -150,6 +153,8 @@ impl XdgShellHandler for FwState {
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
         let app_id = Self::app_id(&surface);
         tracing::info!("xdg app_id_changed: {app_id:?}");
+        let title = handlers::desktop_protocols::toplevel_title(&surface);
+        handlers::desktop_protocols::update_toplevel(self, surface.wl_surface(), &title, &app_id);
         if app_id == SHELL_APP_ID {
             let found = self.window_for_toplevel(&surface);
             if let Some(window) = found {
@@ -170,6 +175,8 @@ impl XdgShellHandler for FwState {
         })
         .unwrap_or_default();
         tracing::debug!("xdg title_changed: {title:?}");
+        let app_id = Self::app_id(&surface);
+        handlers::desktop_protocols::update_toplevel(self, surface.wl_surface(), &title, &app_id);
     }
 
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
@@ -201,6 +208,7 @@ impl XdgShellHandler for FwState {
         if let Some(window) = self.window_for_toplevel(&surface) {
             self.space.unmap_elem(&window);
         }
+        handlers::desktop_protocols::close_toplevel(self, surface.wl_surface());
         tracing::info!("xdg toplevel destruído");
     }
 }
@@ -256,13 +264,7 @@ impl FwState {
     }
 
     fn app_id(surface: &ToplevelSurface) -> String {
-        with_states(surface.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
-        })
-        .unwrap_or_default()
+        handlers::desktop_protocols::toplevel_app_id(surface)
     }
 
     fn window_for_toplevel(&self, surface: &ToplevelSurface) -> Option<Window> {

@@ -1,7 +1,12 @@
 //! Estado do compositor do Spike S1.
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
-use std::{collections::HashSet, ffi::OsString, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    sync::Arc,
+    time::Instant,
+};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
@@ -10,6 +15,7 @@ use smithay::{
         pointer::{CursorImageStatus, RelativeMotionEvent},
         Seat, SeatState,
     },
+    output::Output,
     reexports::{
         calloop::{EventLoop, LoopSignal},
         wayland_server::{
@@ -23,13 +29,19 @@ use smithay::{
         compositor::{CompositorClientState, CompositorState},
         cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
+        foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState},
         fractional_scale::FractionalScaleManagerState,
+        idle_inhibit::IdleInhibitManagerState,
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
-        shell::xdg::{decoration::XdgDecorationState, XdgShellState},
+        session_lock::{LockSurface, SessionLockManagerState},
+        shell::{
+            wlr_layer::WlrLayerShellState,
+            xdg::{decoration::XdgDecorationState, XdgShellState},
+        },
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
         socket::ListeningSocketSource,
@@ -58,6 +70,15 @@ pub struct FwState {
     pub presentation_state: PresentationState,
     pub fractional_scale_state: FractionalScaleManagerState,
     pub single_pixel_buffer_state: SinglePixelBufferState,
+    pub layer_shell_state: WlrLayerShellState,
+    pub foreign_toplevel_list: ForeignToplevelListState,
+    pub idle_notifier: handlers::desktop_protocols::IdleNotifierState,
+    pub idle_inhibit_state: IdleInhibitManagerState,
+    pub idle_inhibited_surfaces: HashSet<WlSurface>,
+    pub session_lock_state: SessionLockManagerState,
+    pub lock_surfaces: Vec<(LockSurface, Output)>,
+    pub is_locked: bool,
+    pub toplevel_handles: HashMap<WlSurface, ForeignToplevelHandle>,
     pub xdg_shell_state: XdgShellState,
     pub decoration_state: XdgDecorationState,
     pub activation_state: XdgActivationState,
@@ -104,8 +125,9 @@ pub const SHELL_APP_ID: &str = "dev.fastwayland.shell.spike";
 pub const SHELL_REGIONS_ARG: &str = "--regions=24,24,420,90;800,600,160,48";
 
 impl FwState {
+    #[allow(clippy::too_many_lines)]
     pub fn new(
-        event_loop: &mut EventLoop<CalloopData>,
+        event_loop: &mut EventLoop<'static, CalloopData>,
         dh: &DisplayHandle,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let start_time = std::time::Instant::now();
@@ -124,6 +146,15 @@ impl FwState {
         let single_pixel_buffer_state = SinglePixelBufferState::new::<Self>(dh);
         tracing::info!(
             "protocolos dmabuf/viewporter/presentation/fractional-scale/single-pixel registrados"
+        );
+        let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
+        let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(dh);
+        let idle_notifier =
+            handlers::desktop_protocols::IdleNotifierState::new(dh, event_loop.handle());
+        let idle_inhibit_state = IdleInhibitManagerState::new::<Self>(dh);
+        let session_lock_state = SessionLockManagerState::new::<Self, _>(dh, |_| true);
+        tracing::info!(
+            "protocolos layer-shell/foreign-toplevel/idle-notify/idle-inhibit/session-lock registrados"
         );
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
         let decoration_state = XdgDecorationState::new::<Self>(dh);
@@ -179,6 +210,15 @@ impl FwState {
             presentation_state,
             fractional_scale_state,
             single_pixel_buffer_state,
+            layer_shell_state,
+            foreign_toplevel_list,
+            idle_notifier,
+            idle_inhibit_state,
+            idle_inhibited_surfaces: HashSet::new(),
+            session_lock_state,
+            lock_surfaces: Vec::new(),
+            is_locked: false,
+            toplevel_handles: HashMap::new(),
             xdg_shell_state,
             decoration_state,
             activation_state,
@@ -302,6 +342,11 @@ impl FwState {
                 toplevel.send_pending_configure();
             }
         }
+    }
+
+    /// Notifica atividade ao protocolo `ext-idle-notify` (M1-08).
+    pub fn notify_activity(&mut self) {
+        self.idle_notifier.notify_activity();
     }
 
     /// Remove o foco de teclado e desativa todas as janelas.
