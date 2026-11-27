@@ -54,6 +54,7 @@ fn usage() {
     println!("  --geometry-test   10 ciclos setGeometry/ack com medição de latência");
     println!("  --xdg-test        max/min/fullscreen + resize xdg com ack (cliente real)");
     println!("  --relative-test   envia movimento relativo sintético ao ponteiro");
+    println!("  --selection-test  publica clipboard/primary do compositor para leitura");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -152,12 +153,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut geometry_test = false;
     let mut xdg_test = false;
     let mut relative_test = false;
+    let mut selection_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
         "--geometry-test",
         "--xdg-test",
         "--relative-test",
+        "--selection-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -166,7 +169,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--holes-test" => holes_test = true,
                 "--geometry-test" => geometry_test = true,
                 "--xdg-test" => xdg_test = true,
-                _ => relative_test = true,
+                "--relative-test" => relative_test = true,
+                _ => selection_test = true,
             }
         }
     }
@@ -297,6 +301,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             tracing::error!("falha ao agendar teste relativo: {err}");
         }
+    }
+
+    if selection_test {
+        data.state.publish_test_selections();
     }
 
     // watchdog obrigatório antes de qualquer backend DRM/KMS (AGENTS.md).

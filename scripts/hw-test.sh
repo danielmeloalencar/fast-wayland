@@ -47,6 +47,7 @@ M1-02a|Simulação determinística de hotplug/escala (sem GPU/TTY)|RUST_LOG=info
 M1-02b|Multi-output/hotplug real em TTY|cargo run -p fw-compositor -- --drm --watchdog-seconds=30 e conectar/desconectar monitores|TTY real; SSH ou Ctrl+Alt+Shift+Esc + watchdog; conferir logs "hotplug DRM" e "output DRM ... criado/removido", sem panic
 M1-05|Captura de mouse por jogo/Blender (pointer-lock + relative-pointer)|RUST_LOG=info fw run e abrir jogo/Blender; conferir logs "pointer constraint ativada" e movimento relativo do cliente|TTY real ou sessão aninhada com libinput; SSH ou Ctrl+Alt+Shift+Esc + watchdog; sem perda de foco
 M1-05b|Validação sintética de ativação e movimento relativo|RUST_LOG=info target/debug/fw-compositor --selftest --relative-test --watchdog-seconds=5 foot|nenhum; verifica "xdg-activation: ativando", "foco aplicado" e "relative motion sintético"
+M1-06|Copiar/colar entre 2 apps e DnD (data-device)|fw run + abrir 2 apps (ex.: foot e editor) + Ctrl+C/Ctrl+V e arrastar texto/arquivo|sessão com 2 clientes; ver logs "seleção ... oferecida por cliente", "servindo seleção", "DnD de cliente iniciado/solto"
 M1-09|Sessão systemd --user via display manager|fw install-session + login no GDM/SDDM/greetd|unidade systemd e .desktop instaladas; caminho de escape testado
 M5-06|Gate G2: north-star-demo em hardware real|fw run (examples/north-star-demo)|G2; demonstração gravada no JOURNAL
 W11-15|Gate G3: uso diário do examples/win11 por uma semana|fw run (examples/win11) por 7 dias|todas as tarefas W11; lista de bugs zerada ou registrada
