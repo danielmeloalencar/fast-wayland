@@ -1,11 +1,10 @@
 /**
  * @fast-wayland/core — Core SDK for fast-wayland.
  *
- * Provides IPC client, state store with slices/selectors,
- * optimistic commands, pure layouts, geometry/occlusion utilities,
- * and generated types from the Rust compositor.
+ * Cliente IPC, store imutável por slice/selector, comandos otimistas e
+ * tipos gerados a partir do Rust (`fw-ipc`). Os layouts puros e utilitários
+ * de geometria/oclusão chegam em M4-06/M3-03.
  *
- * Currently a skeleton; real implementation begins at M4.
  * @module
  */
 
@@ -18,6 +17,34 @@ export type {
   Region,
   SlicePatch,
 } from "./ipc-types.js";
+
+export type {
+  DesktopState,
+  Geometry,
+  OutputState,
+  WindowState,
+  WorkspaceState,
+} from "./state.js";
+export { emptyDesktopState } from "./state.js";
+
+export {
+  FrameDecoder,
+  IpcError,
+  MAX_FRAME_BYTES,
+  decodeFrame,
+  encodeFrame,
+  parseMessage,
+  parseRegion,
+  parseSlicePatch,
+} from "./codec.js";
+
+export { DesktopStore, StoreError, normalizeState } from "./store.js";
+export type { Selector } from "./store.js";
+
+export { IpcClient, PROTOCOL_VERSION } from "./client.js";
+export type { IpcClientOptions } from "./client.js";
+
+export type { IpcTransport } from "./transport.js";
 
 /** Placeholder: returns a greeting string. */
 export function hello(): string {
