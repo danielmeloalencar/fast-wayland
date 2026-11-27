@@ -1,13 +1,10 @@
 # STATUS (gerado por scripts/status.sh a partir de docs/ROADMAP.md e docs/adr/ — não editar à mão)
-# Exemplo do formato esperado após INF-01:
- 
-- **Fase atual:** M2 — IPC, estado e geração de tipos
-- **Gate atual:** G1 — não atingido (faltam M2, M3 e HW-01..HW-08)
-- **Próxima tarefa sugerida:** INF-01 → INF-02 → INF-03 → M2-05 → M3-01/M3-09
+
+- **Fase atual:** M1 — Compositor core
+- **Gate atual:** G1 (compositor usável no dia a dia com shell placeholder: M1+M2+M3 e HW-01..HW-08 concluídos) — não atingido
+- **Próxima tarefa sugerida:** INF-02
 - **Em andamento:** nada
 - **Bloqueios:** nenhum
-- **Decisões abertas:** nenhuma de arquitetura (ADR-001..004 finais). Pendente: ADR-005 (GPU/NVIDIA, M1-12)
-- **Verificação em hardware pendente:** 13 itens (HW-01..HW-13)
-- **Adiados:** M1-11 → M9-08
-- **Hardware de dev:** Debian 13.8 (trixie), kernel 6.12.118+deb13-amd64; NVIDIA RTX 3060 (GA106), driver proprietário 620.70.10 (nvidia-smi; sessão atual: GNOME Wayland) (ver docs/adr/ADR-000-ambiente.md)
- 
+- **Decisões abertas:** nenhuma ADR em aberto (finais: ADR-000, ADR-001, ADR-003, ADR-004)
+- **Verificação em hardware pendente:** 13 item(ns) — HW-01, HW-02, HW-03, HW-04, HW-05, HW-06, HW-07, HW-08, HW-09, HW-10, HW-11, HW-12, HW-13
+- **Hardware de dev:** Debian GNU/Linux 13.8 (trixie), kernel 6.12.118+deb13-amd64; GPU: NVIDIA GeForce RTX 3060 Lite Hash Rate (`GA106`, PCIe); NVIDIA 550.163.01, OpenGL 4.6.0 (`glxinfo -B`) (ver docs/adr/ADR-000-ambiente.md)

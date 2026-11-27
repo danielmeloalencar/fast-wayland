@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · INF-01
+- Entregue: `scripts/status.sh` normaliza os marcadores do ROADMAP (`[-]` conta como resolvido e não bloqueia fase/gate; `[!]` vira Bloqueio; `[~]` vira Em andamento), escolhe a próxima tarefa pela ordem do ROADMAP, deriva "Decisões abertas" do campo `Status:` dos ADRs (`FW_ADR_DIR` permite fixtures), lista HW pendentes e condiciona G1 a HW-01..HW-08. Novo `scripts/test-status.sh` roda dentro do `check.sh`.
+- Descoberto: o parser antigo dependia de um estado `item-cancelado` que não existe mais no formato atual; por isso `[-]` (M1-11) era contado como pendente. O campo `Status:` dos ADRs usa `**Status:**`, com os asterisks depois do dois-pontos — o regex precisou aceitar `Status[\*:]*`.
+- Evidência: `scripts/test-status.sh` → `OK` (fixtures com ADR final/rascunho, `[ ]`/`[~]`/`[!]`/`[-]`/HW pendente e G1 fechando após HW-01..08); STATUS gerado com `nenhuma ADR em aberto (finais: ADR-000, ADR-001, ADR-003, ADR-004)` e `13 item(ns)` de HW pendente; `scripts/check.sh` verde.
+- Próximo: INF-02 (`roadmap-lint.sh` + `check.sh`). INF-03 (north-star) já está presente em `docs/spec/north-star.md` e referenciado no AGENTS.md; INF-04 (driver NVIDIA real) segue separado.
+
 ### 2026-11-27 · @opencode · M2-04
 - Entregue: `commands.rs` com os nove comandos tipados e `parse_command()` validando campos, tipos e intervalos; `FwState::dispatch_command()` aplica cada comando ao Space/toplevel (incluindo `setGeometry` com serial da transação ADR-003). Aliases `moveToWorkspace`/`setGeometry` aceitos. Flag `--command-test` para validação com cliente real.
 - Evidência: 8 testes unitários (um por comando/grupo, com recusas) e `RUST_LOG=info ./fw-compositor --watchdog-seconds=7 --command-test foot` → `command-test: 11 aceito(s), 2 recusado(s)` (`explode` e `resize` com width 0). `scripts/check.sh` verde.
