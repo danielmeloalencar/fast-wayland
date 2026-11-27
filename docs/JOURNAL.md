@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-26 · @opencode · M0-09
+- Entregue: `scripts/soak-m0-09.sh` (build + 1800 s de compositor/shell + relatório RSS/FPS/problemas) e ADR-001 com tabela comparativa B×A e decisão de manter B.
+- Evidência: soak iniciado mas interrompido por decisão humana após ~10 min (582 amostras): RSS mediana 240 MB, pico 293 MB; FPS mediana 60; zero WARN/ERROR. Latência de 51,8 ms vem da M0-07.
+- Decisão: A (WPE embutido) não implementada — linkar WebKit ao compositor eliminaria o isolamento de crash. B aceita com ressalva: pico de RSS acima do orçamento de 250 MB/output a investigar em M3/M9-03. Soak de 30 min completo pode ser repetido com o script.
+- Limitação: período medido não prova estabilidade em 30 min; registrado no ADR e na tarefa.
+- Próximo: M0-10 (congelar arquitetura) depende de M0-08, que está bloqueada por segurança de TTY.
+
 ### 2026-11-26 · @opencode · M0-08 (bloqueio de ambiente)
 - Sintoma: este agente roda dentro de uma sessão Wayland/GNOME (`WAYLAND_DISPLAY=wayland-0`, `DISPLAY=:0`), sem acesso a TTY real, sem SSH de outra máquina confirmado e sem watchdog/atalho de emergência ativos.
 - Hipótese: o backend DRM/KMS exigiria trocar de VT e assumir o controle do console; uma falha poderia deixar a máquina sem saída gráfica.

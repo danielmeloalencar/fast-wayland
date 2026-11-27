@@ -16,7 +16,7 @@ Formato: `ID · título · deps · aceite`. Agentes: ver `AGENTS.md`. Adicionar 
 - [x] M0-06 · Spike S3: buracos + recorte de oclusão + hit-test, com 3 janelas sobrepostas e overlay · M0-05 · z-order correto (ordem de desenho + hit-test; captura de tela bloqueada no ambiente); ponteiro vai ao alvo certo; ADR-004
 - [x] M0-07 · Spike S4: transação de geometria (ack) durante arrasto contínuo · M0-06 · latência medida 51,8 ms média / 53,0 ms máx. e invariant apply-after-ack (câmera lenta indisponível); ADR-003
 - [! @opencode 2026-11-26: sem TTY real, SSH de outra máquina ou watchdog ativo — DRM/KMS não pode ser testado com segurança neste ambiente] M0-08 · Spike S5: backend DRM/KMS+libseat+libinput no hardware real (tela, teclado, mouse, escape hatch, watchdog) · M0-04 · sessão TTY sobe, desenha, sai limpa por atalho e por SSH
-- [~ @opencode 2026-11-26] M0-09 · Spike S6: comparar B (host separado) × A (WPE embutido): RSS, latência, estabilidade em 30 min · M0-07 · tabela comparativa no ADR-001 + decisão
+- [x] M0-09 · Spike S6: comparar B (host separado) × A (WPE embutido): RSS, latência, estabilidade em 30 min · M0-07 · tabela comparativa no ADR-001 + decisão: manter B (A não implementada; soak de ~10 min por decisão humana)
 - [ ] M0-10 · Congelar arquitetura: ADR-001..004 finais, ARCHITECTURE.md atualizado, risco R1–R7 reavaliados · M0-09,M0-08 · **Gate G0**
 
 ## M1 — Compositor core (Rust)
