@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-01
+- Entregue: ponte IPC real (`crates/fw-compositor/src/ipc.rs` + `crates/fw-shell-host/src/ipc.rs`). O compositor publica `FW_IPC_SOCKET`, envia snapshot ao conectar, faz broadcast de patches/eventos a cada 16 ms e valida comandos no estado; um timer separado não bloqueia o shell. O shell host cria uma janela por monitor GDK com `fw://hello/index.html`, CSP `default-src 'none'`, bridge `window.fw`/`__fwReceive` e app_id privilegiado `dev.fastwayland.shell`.
+- Descoberto: uma única leitura do socket pode trazer vários frames; o consumer precisa drenar o codec antes de ler de novo. `connect_script_message_received` do webkit6 0.5 exige `world_name` como primeiro argumento.
+- Evidência: `RUST_LOG=info timeout 15s ./target/debug/fw-compositor --watchdog-seconds=10 --keybind-test foot ./target/debug/fw-shell-host` → shell conectado, snapshot enviado, `app_id_changed: shell host privilegiado`, `bridge JS → IPC: ok {"focused":...}`, `bridge IPC → JS: atalho: n=9`, 60 FPS no frame clock, sem crash; teste sintético de IPC no bin (41 testes). `scripts/check.sh` verde.
+- Decisão: aceleração NVIDIA documentada em ADR-001 (EGL externo GBM/Wayland instalado), fallback `WEBKIT_DISABLE_COMPOSITING_MODE=1`. RSS ~294 MB acima do orçamento permanece com M9-03; oclusão visual fica em M3-03/HW-09.
+- Próximo: M3-03 (holes em produção) e M3-09 (fatia vertical decorando `foot`), depois M4-03/M4-04.
+
 ### 2026-11-27 · @opencode · M4-06
 - Entregue: `packages/core/src/layouts.ts` com o contrato `Layout = (windows, area) => Placement[]` do north-star §6 e as funções puras `floating()`, `tiling({gaps, masterWidth})` e `bsp({gaps, ratio})`. Minimized não ocupa espaço; floating preserva a geometria dentro do output; fullscreen cobre a área; gaps são limitados para não produzir dimensões negativas.
 - Evidência: 4 testes de propriedade com gerador LCG determinístico (200 casos por configuração) verificando ids únicos, contagem, limites, não sobreposição de tiled, cobertura fullscreen e determinismo. `pnpm --filter @fast-wayland/core run test` → 19 testes OK; `scripts/check.sh` verde.
