@@ -47,6 +47,7 @@ awk -F ' · ' '
   for (i = 1; i <= n; i++) {
     gid = chunks[i]
     if (gid !~ /\*\*G[0-9]\*\*/) continue
+    sub(/^[[:space:]]*-[ ]*/, "", gid)
     sub(/^[[:space:]]*\*\*/, "", gid)
     sub(/\*\*.*/, "", gid)
     desc = chunks[i]
