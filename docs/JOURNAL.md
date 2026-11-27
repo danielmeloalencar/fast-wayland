@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-07
+- Entregue: globals `zwp_linux_dmabuf_v1` (ARGB8888/XRGB8888 lineares), `wp_viewporter`, `wp_presentation` (clk monotonic), `wp_fractional_scale_manager_v1` (escala do output aplicada a cada toplevel/popup) e `wp_single_pixel_buffer_manager_v1`; `DmabufHandler` aceita buffers e notifica o cliente (textura importada lazy pelo renderer); callbacks de presentation-time são drenados e respondidos nos loops winit e DRM.
+- Descoberto: todos os cinco protocolos já existem no Smithay 0.7 (contrariando suspeita inicial). Não existem `DmabufState::new_with_formats`, `PresentationHandler::frame` nem `import_dmabuf_buffer` — o caminho real é `create_global`, `PresentationFeedbackCachedState::callbacks` + `presented(...)` e `ImportAll` na hora do desenho.
+- Evidência: `--output-scale=1.5 --watchdog-seconds=5 foot weston-terminal gnome-calculator` → `protocolos dmabuf/viewporter/presentation/fractional-scale/single-pixel registrados`, sem panic; Firefox ESR isolado abriu com `app_id_changed: "firefox-esr"`, sem panic. `check.sh` verde.
+- Limitação: nenhum cliente acionou dmabuf ou presentation-time na sessão aninhada (Firefox usou SHM); ausência de artefatos depende de validação visual em hardware (M1-07 em `hw-test.sh`, captura em M3-03).
+- Próximo: M1-08 (layer-shell, foreign-toplevel, idle-notify, ext-session-lock).
+
 ### 2026-11-27 · @opencode · M1-06
 - Entregue: `handlers/selection.rs` com clipboard/primary (`SelectionHandler::SelectionUserData = String`, `new_selection`/`send_selection`, `PrimarySelectionHandler`), DnD de cliente e servidor (`ClientDndGrabHandler`/`ServerDndGrabHandler`), `focus_changed` ligado a `set_data_device_focus` + `set_primary_focus` e flag `--selection-test` que publica seleções do compositor.
 - Descoberto: Smithay 0.7 não tem `SelectionSource::new/send`, `SelectionRequest` nem `DataDeviceHandler::drop_handler` — os equivalentes são funções livres (`set_data_device_selection`, `set_primary_selection`, `request_*_client_selection`, `start_dnd`) e callbacks `dropped`. `SelectionSource` só expõe `mime_types()`; o dado vem do `SelectionUserData` do compositor. O serial de `set_selection` de cliente é ignorado pelo servidor 0.7 (valida só o foco do data device).
