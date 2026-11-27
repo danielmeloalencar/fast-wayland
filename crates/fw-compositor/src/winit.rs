@@ -88,6 +88,7 @@ pub fn init_winit(
                         None,
                         None,
                     );
+                    handlers::desktop_protocols::arrange_layers(&output);
                 }
                 WinitEvent::Input(event) => state.process_input_event(event),
                 WinitEvent::Redraw => {
@@ -106,12 +107,19 @@ pub fn init_winit(
                         .unwrap_or_default();
                     let output_geometry = state.space.output_geometry(&output).unwrap_or_default();
                     let scale = output.current_scale().fractional_scale();
+                    // Com a sessão bloqueada, nenhuma janela de cliente é desenhada.
+                    let spaces: Vec<&smithay::desktop::Space<smithay::desktop::Window>> =
+                        if state.is_locked {
+                            Vec::new()
+                        } else {
+                            vec![&state.space]
+                        };
 
                     {
                         let bound = backend.bind();
                         match bound {
                             Ok((renderer, mut framebuffer)) => {
-                                let elements = cursor::cursor_elements(
+                                let mut elements = cursor::cursor_elements(
                                     renderer,
                                     &mut state.cursor_theme,
                                     &state.cursor_image,
@@ -119,6 +127,13 @@ pub fn init_winit(
                                     output_geometry,
                                     scale,
                                 );
+                                if state.is_locked {
+                                    elements.extend(
+                                        handlers::desktop_protocols::lock_surface_elements(
+                                            renderer, state, &output, scale,
+                                        ),
+                                    );
+                                }
                                 if let Err(err) = smithay::desktop::space::render_output::<
                                     _,
                                     cursor::CursorRenderElement<GlesRenderer>,
@@ -130,7 +145,7 @@ pub fn init_winit(
                                     &mut framebuffer,
                                     1.0,
                                     0,
-                                    [&state.space],
+                                    spaces,
                                     &elements,
                                     &mut damage_tracker,
                                     [0.1, 0.1, 0.1, 1.0],
@@ -150,24 +165,33 @@ pub fn init_winit(
                         tracing::error!("submit falhou: {err}");
                     }
 
-                    let surfaces: Vec<_> = state
-                        .space
-                        .elements()
-                        .filter_map(|window| {
-                            window
-                                .toplevel()
-                                .map(|toplevel| toplevel.wl_surface().clone())
-                        })
-                        .collect();
+                    let mut surfaces = handlers::desktop_protocols::layer_surfaces(&output);
+                    surfaces.extend(handlers::desktop_protocols::lock_surfaces(state, &output));
+                    surfaces.extend(state.space.elements().filter_map(|window| {
+                        window
+                            .toplevel()
+                            .map(|toplevel| toplevel.wl_surface().clone())
+                    }));
                     handlers::render_protocols::present_frames(&output, surfaces, 0);
 
-                    for window in state.space.elements() {
-                        window.send_frame(
-                            &output,
-                            state.start_time.elapsed(),
-                            Some(Duration::ZERO),
-                            |_, _| Some(output.clone()),
-                        );
+                    handlers::desktop_protocols::send_layer_frames(
+                        &output,
+                        state.start_time.elapsed(),
+                    );
+                    handlers::desktop_protocols::send_lock_frames(
+                        state,
+                        &output,
+                        state.start_time.elapsed(),
+                    );
+                    if !state.is_locked {
+                        for window in state.space.elements() {
+                            window.send_frame(
+                                &output,
+                                state.start_time.elapsed(),
+                                Some(Duration::ZERO),
+                                |_, _| Some(output.clone()),
+                            );
+                        }
                     }
                     state.space.refresh();
                     state.popups.cleanup();

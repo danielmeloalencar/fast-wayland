@@ -74,6 +74,7 @@ struct ConnectorSetup {
 }
 
 /// Desenha o output cujo CRTC recebeu o `VBlank` e atende os clientes Wayland.
+#[allow(clippy::too_many_lines)]
 fn draw_output(
     runtime: &mut DrmRuntime,
     data: &mut CalloopData,
@@ -102,7 +103,7 @@ fn draw_output(
             .output_geometry(&out.output)
             .unwrap_or_default();
         let scale = out.output.current_scale().fractional_scale();
-        let elements = cursor::cursor_elements(
+        let mut elements = cursor::cursor_elements(
             renderer,
             &mut data.state.cursor_theme,
             &data.state.cursor_image,
@@ -110,6 +111,21 @@ fn draw_output(
             geometry,
             scale,
         );
+        if data.state.is_locked {
+            elements.extend(handlers::desktop_protocols::lock_surface_elements(
+                renderer,
+                &data.state,
+                &out.output,
+                scale,
+            ));
+        }
+        // Com a sessão bloqueada, nenhuma janela de cliente é desenhada.
+        let spaces: Vec<&smithay::desktop::Space<smithay::desktop::Window>> =
+            if data.state.is_locked {
+                Vec::new()
+            } else {
+                vec![&data.state.space]
+            };
         let result = smithay::desktop::space::render_output::<
             _,
             cursor::CursorRenderElement<GlesRenderer>,
@@ -121,7 +137,7 @@ fn draw_output(
             &mut framebuffer,
             1.0,
             usize::from(age),
-            [&data.state.space],
+            spaces,
             &elements,
             &mut out.tracker,
             [0.10, 0.16, 0.24, 1.0],
@@ -136,33 +152,41 @@ fn draw_output(
     out.surface
         .queue_buffer(Some(result.sync.clone()), result.damage.cloned(), ())?;
 
-    let surfaces: Vec<_> = data
-        .state
-        .space
-        .elements()
-        .filter_map(|window| {
-            window
-                .toplevel()
-                .map(|toplevel| toplevel.wl_surface().clone())
-        })
-        .collect();
+    let mut surfaces = handlers::desktop_protocols::layer_surfaces(&out.output);
+    surfaces.extend(handlers::desktop_protocols::lock_surfaces(
+        &data.state,
+        &out.output,
+    ));
+    surfaces.extend(data.state.space.elements().filter_map(|window| {
+        window
+            .toplevel()
+            .map(|toplevel| toplevel.wl_surface().clone())
+    }));
     handlers::render_protocols::present_frames(&out.output, surfaces, 0);
 
-    let output_geometry = data.state.space.output_geometry(&out.output);
-    for window in data.state.space.elements() {
-        // Só notifica janelas que realmente aparecem neste output.
-        if output_geometry.is_some_and(|geometry| {
-            data.state
-                .space
-                .element_geometry(window)
-                .is_some_and(|window_geometry| window_geometry.overlaps(geometry))
-        }) {
-            window.send_frame(
-                &out.output,
-                data.state.start_time.elapsed(),
-                Some(std::time::Duration::ZERO),
-                |_, _| Some(out.output.clone()),
-            );
+    handlers::desktop_protocols::send_layer_frames(&out.output, data.state.start_time.elapsed());
+    handlers::desktop_protocols::send_lock_frames(
+        &data.state,
+        &out.output,
+        data.state.start_time.elapsed(),
+    );
+    if !data.state.is_locked {
+        let output_geometry = data.state.space.output_geometry(&out.output);
+        for window in data.state.space.elements() {
+            // Só notifica janelas que realmente aparecem neste output.
+            if output_geometry.is_some_and(|geometry| {
+                data.state
+                    .space
+                    .element_geometry(window)
+                    .is_some_and(|window_geometry| window_geometry.overlaps(geometry))
+            }) {
+                window.send_frame(
+                    &out.output,
+                    data.state.start_time.elapsed(),
+                    Some(std::time::Duration::ZERO),
+                    |_, _| Some(out.output.clone()),
+                );
+            }
         }
     }
     data.state.space.refresh();
@@ -278,6 +302,7 @@ fn create_output(
         Some(target.position),
     );
     output.set_preferred(mode);
+    handlers::desktop_protocols::arrange_layers(&output);
 
     let drm_surface = runtime
         .drm
