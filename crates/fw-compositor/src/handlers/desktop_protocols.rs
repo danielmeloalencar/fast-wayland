@@ -61,6 +61,7 @@ impl WlrLayerShellHandler for FwState {
         _layer: smithay::wayland::shell::wlr_layer::Layer,
         namespace: String,
     ) {
+        self.needs_redraw = true;
         let output = output
             .as_ref()
             .and_then(Output::from_resource)
@@ -107,6 +108,7 @@ impl WlrLayerShellHandler for FwState {
     }
 
     fn layer_destroyed(&mut self, surface: LayerSurface) {
+        self.needs_redraw = true;
         for output in self.space.outputs() {
             let mut map = layer_map_for_output(output);
             let found = map
@@ -407,6 +409,7 @@ impl SessionLockHandler for FwState {
     }
 
     fn lock(&mut self, confirmation: SessionLocker) {
+        self.needs_redraw = true;
         self.is_locked = true;
         self.clear_focus(SERIAL_COUNTER.next_serial());
         tracing::info!("ext-session-lock: sessão bloqueada");
@@ -414,12 +417,14 @@ impl SessionLockHandler for FwState {
     }
 
     fn unlock(&mut self) {
+        self.needs_redraw = true;
         self.is_locked = false;
         self.lock_surfaces.clear();
         tracing::info!("ext-session-lock: sessão desbloqueada");
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
+        self.needs_redraw = true;
         let output =
             Output::from_resource(&output).or_else(|| self.space.outputs().next().cloned());
         let Some(output) = output else {

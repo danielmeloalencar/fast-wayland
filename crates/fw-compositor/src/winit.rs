@@ -1,19 +1,36 @@
 //! Backend winit e loop de renderização do Spike S1.
 //! Adaptado de `smallvil` v0.7.0 (MIT) — ver `THIRD_PARTY_NOTICES.md`.
 
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use smithay::{
     backend::{
         renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
-        winit::{self, WinitEvent},
+        winit::{self, WinitEvent, WinitGraphicsBackend},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
-    reexports::calloop::EventLoop,
+    reexports::calloop::{EventLoop, LoopHandle},
     utils::{Rectangle, Transform},
 };
 
-use crate::{cursor, handlers, outputs, CalloopData, FwState};
+use crate::{cursor, handlers, outputs, wayland_source, CalloopData, FwState};
+
+/// Agenda um callback ocioso recorrente que pede um frame ao winit apenas
+/// quando a cena mudou. `insert_idle` é `FnOnce`, então ele se reagenda.
+fn schedule_redraw_idle(
+    handle: &LoopHandle<'_, CalloopData>,
+    backend: Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>,
+) {
+    let weak = handle.downgrade();
+    handle.insert_idle(move |data: &mut CalloopData| {
+        if data.state.needs_redraw {
+            backend.borrow().window().request_redraw();
+        }
+        if let Some(handle) = weak.upgrade() {
+            schedule_redraw_idle(&handle, backend);
+        }
+    });
+}
 
 // Estrutura espelha `smallvil/src/winit.rs` (v0.7.0); manter o callback inteiro
 // aqui evita espalhar a lógica de redraw do spike entre vários helpers.
@@ -23,13 +40,19 @@ pub fn init_winit(
     data: &mut CalloopData,
     scales: &outputs::ScaleConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Clientes são despachados quando enviam requests, não a cada redraw.
+    let (backend, winit) = winit::init()?;
+    let backend = Rc::new(RefCell::new(backend));
+    wayland_source::install(&event_loop.handle(), &data.display)?;
+    // Um commit marca `needs_redraw`; o idle callback pede o frame ao winit e
+    // não faz nada quando a cena está parada (M1-10).
+    schedule_redraw_idle(&event_loop.handle(), Rc::clone(&backend));
+
     let display_handle = &mut data.display_handle;
     let state = &mut data.state;
 
-    let (mut backend, winit) = winit::init()?;
-
     let mode = Mode {
-        size: backend.window_size(),
+        size: backend.borrow().window_size(),
         refresh: 60_000,
     };
     // Backend winit tem uma única janela/output; a escala vem da config.
@@ -71,12 +94,8 @@ pub fn init_winit(
             let CalloopData {
                 state,
                 display_handle,
-                display,
+                display: _,
             } = data;
-            if let Err(err) = display.dispatch_clients(&mut *state) {
-                tracing::error!("dispatch_clients falhou: {err}");
-            }
-
             match event {
                 WinitEvent::Resized { size, .. } => {
                     output.change_current_state(
@@ -89,9 +108,21 @@ pub fn init_winit(
                         None,
                     );
                     handlers::desktop_protocols::arrange_layers(&output);
+                    state.invalidate();
                 }
                 WinitEvent::Input(event) => state.process_input_event(event),
                 WinitEvent::Redraw => {
+                    if !state.needs_redraw {
+                        // Sem dano: não renderiza, não apresenta e não pede outro frame.
+                        state.frame_skipped();
+                        state.space.refresh();
+                        state.popups.cleanup();
+                        if let Err(err) = display_handle.flush_clients() {
+                            tracing::error!("flush_clients falhou: {err}");
+                        }
+                        return;
+                    }
+                    let mut backend = backend.borrow_mut();
                     // Plano do shell: desenhado por último, acima de todos os clientes.
                     if let Some(shell) = state.shell_window.clone() {
                         state.space.raise_element(&shell, false);
@@ -193,12 +224,12 @@ pub fn init_winit(
                             );
                         }
                     }
+                    state.frame_rendered();
                     state.space.refresh();
                     state.popups.cleanup();
                     if let Err(err) = display_handle.flush_clients() {
                         tracing::error!("flush_clients falhou: {err}");
                     }
-                    backend.window().request_redraw();
                 }
                 WinitEvent::CloseRequested => state.loop_signal.stop(),
                 WinitEvent::Focus(_) => {}

@@ -35,6 +35,7 @@ impl XdgShellHandler for FwState {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        self.needs_redraw = true;
         let app_id = Self::app_id(&surface);
         let privileged = app_id == SHELL_APP_ID;
         let location = if privileged {
@@ -65,6 +66,7 @@ impl XdgShellHandler for FwState {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.needs_redraw = true;
         self.apply_fractional_scale(surface.wl_surface());
         self.unconstrain_popup(&surface);
         if let Err(err) = self.popups.track_popup(PopupKind::Xdg(surface)) {
@@ -151,6 +153,7 @@ impl XdgShellHandler for FwState {
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.needs_redraw = true;
         let app_id = Self::app_id(&surface);
         tracing::info!("xdg app_id_changed: {app_id:?}");
         let title = handlers::desktop_protocols::toplevel_title(&surface);
@@ -167,6 +170,7 @@ impl XdgShellHandler for FwState {
     }
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
+        self.needs_redraw = true;
         let title = with_states(surface.wl_surface(), |states| {
             states
                 .data_map
@@ -201,10 +205,12 @@ impl XdgShellHandler for FwState {
     }
 
     fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        self.needs_redraw = true;
         self.popups.cleanup();
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.needs_redraw = true;
         if let Some(window) = self.window_for_toplevel(&surface) {
             self.space.unmap_elem(&window);
         }

@@ -22,7 +22,7 @@ use smithay::{
     },
     output::{Mode as OutputMode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
-        calloop::EventLoop,
+        calloop::{EventLoop, LoopHandle},
         drm::control::{
             connector, crtc, Device as DrmControlDevice, Mode as DrmMode, ModeTypeFlags,
         },
@@ -36,7 +36,7 @@ use smithay::{
 use crate::{
     cursor, handlers,
     outputs::{self, ConnectorInfo, LogicalOutput, OutputChange, ScaleConfig},
-    CalloopData, FwState,
+    wayland_source, CalloopData, FwState,
 };
 
 type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
@@ -73,6 +73,32 @@ struct ConnectorSetup {
     mode: DrmMode,
 }
 
+/// Agenda um draw por output quando a cena mudou. `insert_idle` é `FnOnce`,
+/// então o callback se reagenda; sem dano ele não faz nada (M1-10).
+fn schedule_draw_idle(handle: &LoopHandle<'_, CalloopData>, runtime: Rc<RefCell<DrmRuntime>>) {
+    let weak = handle.downgrade();
+    handle.insert_idle(move |data: &mut CalloopData| {
+        if data.state.needs_redraw {
+            let crtcs: Vec<crtc::Handle> = runtime
+                .borrow()
+                .outputs
+                .iter()
+                .map(|(handle, _)| *handle)
+                .collect();
+            let mut rt = runtime.borrow_mut();
+            for crtc in crtcs {
+                if let Err(err) = draw_output(&mut rt, data, crtc) {
+                    tracing::error!("draw DRM (idle) falhou: {err}");
+                }
+            }
+            data.state.frame_rendered();
+        }
+        if let Some(handle) = weak.upgrade() {
+            schedule_draw_idle(&handle, runtime);
+        }
+    });
+}
+
 /// Desenha o output cujo CRTC recebeu o `VBlank` e atende os clientes Wayland.
 #[allow(clippy::too_many_lines)]
 fn draw_output(
@@ -80,6 +106,10 @@ fn draw_output(
     data: &mut CalloopData,
     crtc_handle: crtc::Handle,
 ) -> Result<(), Box<dyn Error>> {
+    if !data.state.needs_redraw {
+        data.state.frame_skipped();
+        return Ok(());
+    }
     let out = runtime
         .outputs
         .iter_mut()
@@ -361,6 +391,7 @@ fn destroy_output(runtime: &mut DrmRuntime, data: &mut CalloopData, crtc_handle:
 /// falha de hardware — um output que não pode ser criado é tentado de novo
 /// no próximo evento de hotplug.
 fn rescan_outputs(runtime: &mut DrmRuntime, data: &mut CalloopData) {
+    data.state.invalidate();
     let setups = scan_connectors(runtime);
     let connectors: Vec<ConnectorInfo> = setups.iter().map(|s| s.info.clone()).collect();
     let desired = outputs::desired_state(&connectors, &runtime.scales);
@@ -477,6 +508,7 @@ pub fn init_drm(
                 SessionEvent::ActivateSession => {
                     let _ = rt.libinput.resume();
                     let _ = rt.drm.activate(false);
+                    data.state.invalidate();
                     let crtcs: Vec<crtc::Handle> = rt.outputs.iter().map(|(c, _)| *c).collect();
                     for crtc_handle in crtcs {
                         if let Err(err) = draw_output(&mut rt, data, crtc_handle) {
@@ -514,6 +546,10 @@ pub fn init_drm(
             rescan_outputs(&mut hotplug_rt.borrow_mut(), data);
         })?;
 
+    // Clientes são despachados quando enviam requests; draws happen on demanda.
+    wayland_source::install(&event_loop.handle(), &data.display)?;
+    schedule_draw_idle(&event_loop.handle(), Rc::clone(&runtime));
+
     // Estado inicial: cria um output por conector conectado.
     rescan_outputs(&mut runtime.borrow_mut(), data);
     let crtcs: Vec<crtc::Handle> = runtime.borrow().outputs.iter().map(|(c, _)| *c).collect();
@@ -522,6 +558,7 @@ pub fn init_drm(
             tracing::error!("draw inicial falhou: {err}");
         }
     }
+    data.state.frame_rendered();
     tracing::info!(
         "backend DRM pronto ({} output(s)); Ctrl+Alt+Shift+Esc encerra, watchdog ativo",
         runtime.borrow().outputs.len()
