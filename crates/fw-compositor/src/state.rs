@@ -138,6 +138,8 @@ pub struct FwState {
     pub pending_events: Vec<fw_ipc::Message>,
     /// Regiões visíveis do shell por output (ADR-004), recebidas via IPC.
     pub shell_regions: Vec<fw_ipc::Region>,
+    /// Última mensagem IPC do shell (heartbeat para o supervisor M3-02).
+    pub last_ipc_activity: Option<Instant>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -282,6 +284,7 @@ impl FwState {
             active_workspace: "1".to_owned(),
             pending_events: Vec::new(),
             shell_regions: Vec::new(),
+            last_ipc_activity: None,
         })
     }
 

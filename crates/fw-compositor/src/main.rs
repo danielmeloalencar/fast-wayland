@@ -15,6 +15,7 @@ mod ipc;
 mod keybinds;
 mod model;
 mod outputs;
+mod shell_supervisor;
 mod state;
 mod watchdog;
 mod wayland_source;
@@ -89,6 +90,7 @@ fn usage() {
     println!("  --crash-test      agenda um panic para validar o crash handler (código 72)");
     println!("  --damage-test     registra contadores de frames e candidato a scanout");
     println!("  --command-test    despacha os comandos M2-04 contra um cliente real");
+    println!("  --shell-host=PATH lança e reinicia automaticamente o fw-shell-host (M3-02)");
     println!("  --keybind-test    injeta Super+3/7/9 e mostra eventos/workspace (M2-05)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
@@ -188,6 +190,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let arg = clients.remove(index);
         arg["--output-scale=".len()..].clone_into(&mut output_scale);
     }
+    let mut shell_host = std::env::var("FW_SHELL_HOST").ok();
+    if let Some(index) = clients
+        .iter()
+        .position(|arg| arg.starts_with("--shell-host="))
+    {
+        let arg = clients.remove(index);
+        shell_host = Some(arg["--shell-host=".len()..].to_owned());
+    }
     // Teste sintético: não abre socket, backend nem watchdog.
     if let Some(index) = clients.iter().position(|arg| arg == "--output-test") {
         clients.remove(index);
@@ -246,43 +256,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 data.ipc_clients = data.ipc_clients.saturating_sub(1);
                 tracing::info!("IPC: cliente {id} desconectado");
             }
-            channel::Event::Msg(ipc::IpcIn::Message(id, message)) => match message {
-                Message::Hello { version, .. } => {
-                    send_ipc(
-                        &data.ipc_out,
-                        &Message::HelloOk {
-                            version: version.min(1),
-                        },
-                    );
-                }
-                Message::Command { id, name, args } => {
-                    let (ok, result) = match data.state.dispatch_command(&name, &args) {
-                        Ok(value) => (true, value),
-                        Err(err) => {
-                            tracing::info!("IPC: comando {name} recusado: {err}");
-                            (false, json!({"error": err.to_string()}))
+            channel::Event::Msg(ipc::IpcIn::Message(id, message)) => {
+                data.state.last_ipc_activity = Some(std::time::Instant::now());
+                match message {
+                    Message::Hello { version, .. } => {
+                        send_ipc(
+                            &data.ipc_out,
+                            &Message::HelloOk {
+                                version: version.min(1),
+                            },
+                        );
+                    }
+                    Message::Command { id, name, args } => {
+                        let (ok, result) = match data.state.dispatch_command(&name, &args) {
+                            Ok(value) => (true, value),
+                            Err(err) => {
+                                tracing::info!("IPC: comando {name} recusado: {err}");
+                                (false, json!({"error": err.to_string()}))
+                            }
+                        };
+                        tracing::info!(
+                            "IPC: comando {name} {}",
+                            if ok { "aceito" } else { "recusado" }
+                        );
+                        send_ipc(&data.ipc_out, &Message::CommandResult { id, ok, result });
+                    }
+                    Message::Holes { output, regions } => {
+                        data.state.set_holes(regions.clone());
+                        // Eco para o shell aplicar a mesma input region (ADR-004).
+                        send_ipc(&data.ipc_out, &Message::Holes { output, regions });
+                    }
+                    Message::Ack { serial } => {
+                        if let Ok(serial) = u32::try_from(serial) {
+                            data.state.ack_pending_serial(serial);
+                        } else {
+                            tracing::warn!("IPC: ack com serial fora do intervalo: {serial}");
                         }
-                    };
-                    tracing::info!(
-                        "IPC: comando {name} {}",
-                        if ok { "aceito" } else { "recusado" }
-                    );
-                    send_ipc(&data.ipc_out, &Message::CommandResult { id, ok, result });
-                }
-                Message::Holes { output, regions } => {
-                    data.state.set_holes(regions.clone());
-                    // Eco para o shell aplicar a mesma input region (ADR-004).
-                    send_ipc(&data.ipc_out, &Message::Holes { output, regions });
-                }
-                Message::Ack { serial } => {
-                    if let Ok(serial) = u32::try_from(serial) {
-                        data.state.ack_pending_serial(serial);
-                    } else {
-                        tracing::warn!("IPC: ack com serial fora do intervalo: {serial}");
+                    }
+                    other => {
+                        tracing::debug!("IPC: cliente {id} enviou mensagem ignorada: {other:?}");
                     }
                 }
-                other => tracing::debug!("IPC: cliente {id} enviou mensagem ignorada: {other:?}"),
-            },
+            }
             channel::Event::Closed => tracing::warn!("IPC: canal de entrada encerrado"),
         },
     )?;
@@ -379,6 +394,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         drm::init_drm(&mut event_loop, &mut data, &scales)?;
     } else {
         winit::init_winit(&mut event_loop, &mut data, &scales)?;
+    }
+
+    if let Some(program) = shell_host {
+        let mut supervisor =
+            shell_supervisor::ShellSupervisor::new(program, Duration::from_secs(10));
+        supervisor.launch();
+        shell_supervisor::install(&event_loop.handle(), supervisor)?;
     }
 
     if !protocol_test && !use_drm && clients.is_empty() {
