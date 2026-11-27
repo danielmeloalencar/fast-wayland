@@ -46,6 +46,16 @@ export type { IpcClientOptions } from "./client.js";
 
 export type { IpcTransport } from "./transport.js";
 
+export { floating, tiling, bsp } from "./layouts.js";
+export type {
+  BspOptions,
+  Layout,
+  LayoutWindow,
+  Placement,
+  Rect,
+  TilingOptions,
+} from "./layouts.js";
+
 /** Placeholder: returns a greeting string. */
 export function hello(): string {
   return `fast-wayland core v${VERSION}`;
