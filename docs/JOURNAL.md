@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-03
+- Entregue: `model.rs` no compositor com `DesktopState` (windows, workspaces, outputs, urgência), `WindowState`/`WorkspaceState`/`OutputState`/`Geometry`, `diff()` por slice usando `fw_ipc::SlicePatch`, `apply_patch()` simétrico e `snapshot()`. `FwState` passa a manter `model` e `pending_patches`, com `sync_model()` alimentado pelo Space/outputs (foco, minimização, max/fullscreen, escala percentual) e `log_model_summary()` para diagnóstico.
+- Descoberto: `ToplevelStateSet` não é `Copy` dentro do `MutexGuard`, então os flags são clonados antes de consultar; `Window` tem interior mutability e não serve como chave de `HashSet`, trocado por `Vec`.
+- Evidência: 5 testes unitários de diff (incluindo roundtrip diff→apply) e `cargo test --workspace` OK; `RUST_LOG=info ./fw-compositor --watchdog-seconds=7 --damage-test foot` → `modelo: 1 janela(s), 1 workspace(s), 1 output(s), 5 patch(es) pendente(s)`. `scripts/check.sh` verde.
+- Próximo: M2-04 (comandos focus/close/minimize/maximize/fullscreen/move/resize/moveToWorkspace/setGeometry com validação de entrada).
+
 ### 2026-11-27 · @opencode · M2-02
 - Entregue: geração dos tipos do protocolo IPC para TypeScript com `ts-rs 12.0.1` (versão exata, rust-version 1.78). `Message`, `SlicePatch`, `PatchOp` e `Region` derivam `TS` e são exportados por um teste para `packages/core/src/generated/*.ts`; `ipc-types.ts` reexporta e `index.ts` expõe publicamente.
 - Descoberto: `serde-json-impl` do ts-rs gera imports de `JsonValue` fora do pacote; resolver com `#[ts(type = "unknown")]` nos campos JSON. No modo Node16 do TypeScript os imports relativos precisam de extensão: `with_import_extension("js")`. `u64` vira `number` via `with_large_int("number")`.
