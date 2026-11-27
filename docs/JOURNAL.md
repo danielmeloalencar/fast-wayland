@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M1-09
+- Entregue: watchdog gracioso via `LoopSignal` (códigos 70 limite absoluto / 71 sem heartbeat, lidos pelo `main` após o loop, sem `process::exit` na thread), panic hook + `catch_unwind` com código 72 (`--crash-test`), atalho de emergência preservado com código 0, `.desktop` de sessão e unidade systemd --user com `ExecStart=<fw> run`, e comandos `fw run`, `fw dev` e `fw install-session [--system] [--prefix=PATH] [--uninstall]`.
+- Descoberto: o template da unidade apontava inicialmente para `fw-compositor run` — errado, quem escolhe o backend é `fw run`. Corrigido e coberto por teste (`service_content`).
+- Evidência: `--watchdog-seconds=1 --protocol-test` → exit 70 com `fw-watchdog: limite de 1s atingido`; `--crash-test` → exit 72 com `panic no compositor em ...`; `fw install-session --prefix=/tmp/...` gravou `.desktop` válido e a unidade com `ExecStart=<...>/fw run`, `--uninstall` removeu ambos; `cargo test --workspace` e `scripts/check.sh` verdes.
+- Limitação: login real no GDM/SDDM/greetd e restauração de VT em TTY dependem de hardware — procedimento em `scripts/hw-test.sh`.
+- Próximo: M1-10 (scanout direto para fullscreen opaco + damage tracking correto).
+
 ### 2026-11-27 · @opencode · M1-08
 - Entregue: quatro protocolos de desktop — `zwlr_layer_shell_v1` (mapeado no `LayerMap` do output, configure com o tamanho do output, frames/presentation-time integrados), `ext_foreign_toplevel_list_v1` (handle publicado/atualizado/fechado junto ao xdg toplevel), `ext_idle_notifier_v1` + `zwp_idle_inhibit_manager_v1` (timers calloop, `idled`/`resumed` e inibição; atividade notificada no input) e `ext_session_lock_v1` (`locked` confirmado, lock surfaces dimensionadas, foco limpo e janelas de clientes suprimidas no render).
 - Descoberto: todos os protocolos existem no Smithay 0.7, mas `IdleNotifierState<D>` exige `LoopHandle<'static, FwState>` enquanto o loop usa `CalloopData`; por isso o idle-notify foi implementado diretamente. `WlRegistry::bind` recebe `(name, version, qh, udata)` — a ordem trocada gerava "Invalid binding ... version 9". O evento `toplevel` cria um handle filho e exige `event_created_child!`, senão o wayland-client aborta.

@@ -52,7 +52,8 @@ M1-07|Vídeo/GL em cliente sem artefatos (dmabuf + viewporter + presentation-tim
 M1-08|Painel externo (waybar) ancorado no topo com exclusive-zone|fw run + `waybar` em TTY|waybar aparece no topo e clientes não sobrepõem a área exclusiva; ver log "layer-shell: mapeado"
 M1-08|Bloqueio de sessão (swaylock)|fw run + `swaylock -f -c 000000` em TTY|tela bloqueada sem vazar janelas; desbloqueio por senha; ver logs "ext-session-lock: sessão bloqueada/desbloqueada"
 M1-08|Idle-notify em cliente real|fw run + cliente usando ext-idle-notify (ex.: `swayidle`)|após N segundos sem input, cliente recebe `idled`; com input, `resumed`
-M1-09|Sessão systemd --user via display manager|fw install-session + login no GDM/SDDM/greetd|unidade systemd e .desktop instaladas; caminho de escape testado
+M1-09|Sessão systemd --user via display manager|`fw install-session` + login no GDM/SDDM/greetd|.desktop em `wayland-sessions/` e unidade em `systemd/user/`; `systemctl --user status fast-wayland` ativo; Ctrl+Alt+Shift+Esc encerra com código 0 (sem restart)
+M1-09|Watchdog e crash handler em TTY|`fw run` com `FW_WATCHDOG_SECONDS=1` (watchdog) e `--crash-test` (panic)|watchdog → código 70 e log "limite ... atingido"; panic → código 72 e log "panic no compositor"; VT/restauração conferidos após cada caso
 M5-06|Gate G2: north-star-demo em hardware real|fw run (examples/north-star-demo)|G2; demonstração gravada no JOURNAL
 W11-15|Gate G3: uso diário do examples/win11 por uma semana|fw run (examples/win11) por 7 dias|todas as tarefas W11; lista de bugs zerada ou registrada
 M9-05|Matriz HiDPI misto, multi-GPU, VRR, tearing|fw run em cada combinação de hardware|múltiplos monitores/GPUs; notas sobre NVIDIA
