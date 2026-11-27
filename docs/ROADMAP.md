@@ -59,7 +59,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [ ] M2-07 · Allowlist de permissões e manifesto `fw.config.ts` · M2-04 · comando negado retorna erro tipado
 
 ## M3 — Shell host e runtime
-- [ ] M3-01 · `fw-shell-host` produtivo: 1 por output, cliente privilegiado, `fw://` + CSP, bridge JS · G0,M2-01 · página "hello" por monitor; **renderização acelerada do WebKit funcionando na NVIDIA ou fallback documentado**
+- [~ @opencode 2026-11-27] M3-01 · `fw-shell-host` produtivo: 1 por output, cliente privilegiado, `fw://` + CSP, bridge JS · G0,M2-01 · página "hello" por monitor; **renderização acelerada do WebKit funcionando na NVIDIA ou fallback documentado**
 - [ ] M3-02 · Reinício automático do host em crash/hang; recarga sem perder janelas · M3-01 · matar o processo: UI volta < 2 s
 - [ ] M3-03 · Holes: relatório de regiões, recorte de oclusão, hit-test e input-region (ADR-004) · M3-01,M2-03 · critérios de M0-06 em produção
 - [ ] M3-04 · Transação de geometria (ADR-003) integrada a `setGeometry` e arrasto · M3-03 · sem desalinhamento
