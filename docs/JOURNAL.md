@@ -3,6 +3,13 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · latência do arrasto reduzida
+- Eventos de input (`window:grab`, captura, etc.) agora são enviados direto para a thread IPC via `FwState::ipc_out`, sem esperar o timer de 16 ms.
+- `ack_pending_serial` aplica a geometria pendente no mesmo instante em que o DOM confirma, em vez de deixar para o próximo tick. Latência medida caiu de ~240 ms (sintético) para **6–17 ms** com WebKit real.
+- `move_request` (CSD) agora loga o `app_id` e avisa quando a janela não está no Space; `set_focus` foi removido do caminho para não perturbar o foco do shell.
+- Evidência: `geometria aplicada serial=1 em 16728µs (após ack)`, `serial=2 em 10031µs`, `serial=3 em 6252µs`. `scripts/check.sh` verde.
+- **Validação visual pendente:** confirmar arrasto sem atraso perceptível e se a Calculadora emite `xdg move_request` (verificar com `RUST_LOG=fw_compositor::handlers::xdg_shell=debug`).
+
 ### 2026-11-27 · @opencode · move CSD, ack no arrasto e maximized (feedback visual)
 - `xdg_toplevel.move` (usado por apps CSD como GNOME Calculator ao arrastar o headerbar) agora inicia o mesmo grab do `start_move`; antes era ignorado.
 - O arrasto do shell passou a usar ADR-003: `window:grab` carrega `serial`, o DOM move primeiro e envia `ack(serial)`; o compositor aplica a geometria do cliente no próximo commit. Fim do "conteúdo vai primeiro, moldura acompanha atrasada"; um grab por vez.
