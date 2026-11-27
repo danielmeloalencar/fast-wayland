@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M3-08
+- Entregue: `fw dev`/`fw run` injetam `--shell-host=<bin>` e propagam `FW_DEV_URL` (padrão `:5173`) em dev; o shell host carrega a URL do Vite via `load_uri` quando definida, mantendo o bridge IPC injetado. Sem dev URL, permanece o bundle local `fw://`.
+- Evidência: fake compositor confirmou `--winit --shell-host=... --watchdog-seconds=5` e env `FW_DEV_URL`/`FW_BACKEND`; `scripts/check.sh` verde.
+- Limitação: Vite roda externamente (`pnpm dev`); a página do usuário não deve bloquear `ws://localhost` na CSP.
+
 ### 2026-11-27 · @opencode · M3-07
 - Entregue: captura de teclado pelo shell (`set_keyboard_capture`), com foco movido para o `shell_window` e restauração da janela cliente ao liberar. Evento `shell:keyboard-capture`; `Overlay captureKeyboard` do React integrado.
 - Evidência: sonda IPC com `foot` + shell host → comandos aceitos e logs de foco indo para a superfície do shell e depois voltando ao `foot`. `scripts/check.sh` verde.

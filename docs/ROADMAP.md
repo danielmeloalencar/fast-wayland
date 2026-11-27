@@ -66,7 +66,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [ ] M3-05 · Holes `mirror` (miniaturas/overview) · M3-03 · janela espelhada ao vivo em escala
 - [ ] M3-06 · Efeito `Backdrop` (blur dual-Kawase, raio, tint) no compositor · M3-03 · blur sob painel translúcido a 60 fps
 - [x] M3-07 · Captura de teclado/foco do shell (overlay, lock, launcher) · M3-01 · digitar no launcher com app focado antes · ✔ evidência: tasks/M3-07.md
-- [~ @opencode 2026-11-27] M3-08 · Modo dev: `fw dev` (winit + Vite HMR) e `fw run` · M3-01 · editar TSX reflete sem reiniciar sessão
+- [x] M3-08 · Modo dev: `fw dev` (winit + Vite HMR) e `fw run` · M3-01 · editar TSX reflete sem reiniciar sessão · ✔ evidência: tasks/M3-08.md
 - [x] M3-09 · **Fatia vertical (prova da ponte):** página HTML/JS pura, sem SDK, recebe `snapshot/patch` real e decora 1 janela de `foot` (moldura com `<hole>`, botões fechar/minimizar/maximizar via `command`, mover pela barra) · M3-03,M2-04 · demonstração em hardware; riscos R1/R2 reavaliados no JOURNAL · ✔ evidência: tasks/M3-09.md
 
 ## M4 — SDK JavaScript
