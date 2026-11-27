@@ -3,6 +3,10 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M9-01
+- Entregue: fuzz determinístico do codec IPC (40k iterações: bytes aleatórios, comprimentos gigantes, JSON com framing) e do parser de comandos (20k nomes/campos aleatórios). Nenhum panic; apenas erros tipados.
+- Evidência: `scripts/check.sh` verde com os novos testes.
+
 ### 2026-11-27 · @opencode · M6-01
 - Entregue: índice `.desktop` no compositor (`apps.rs`) com parser puro, descoberta em XDG e busca fuzzy; evento `apps` no connect e comando `search_apps`.
 - Evidência: sonda IPC → 45 apps indexados, busca por `calc` em **5,7 ms** com 8 resultados máximos. `scripts/check.sh` verde.

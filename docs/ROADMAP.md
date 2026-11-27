@@ -129,7 +129,7 @@ Regras: **não usar marcas, logos nem assets da Microsoft.** Fonte: Selawik (OFL
 - [ ] M8-04 · CI: build, testes, lint, tipos gerados, conformance, empacotamento · M0-01 · pipeline verde
 
 ## M9 — Endurecimento
-- [~ @opencode 2026-11-27] M9-01 · Fuzzing do IPC e dos comandos · M2-07 · sem panics em 1h
+- [x] M9-01 · Fuzzing do IPC e dos comandos · M2-07 · sem panics em 1h · ✔ evidência: tasks/M9-01.md
 - [ ] M9-02 · Resiliência: matar host, loop infinito no JS, OOM do WebProcess · M3-02 · compositor intacto
 - [ ] M9-03 · Orçamentos de performance (ARCHITECTURE §10) com regressão automatizada · M5-06 · relatório
 - [ ] M9-04 · Auditoria de segurança (clientes privilegiados, CSP, permissões, lock) · M6-04 · achados corrigidos
