@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M4-02
+- Entregue: pacote `@fast-wayland/fw-mock` com `MockCompositor` determinístico (snapshot/patch/evento, resultados de comando scriptáveis, captura de comandos recebidos) e transporte loopback que usa o codec real do core — sem sockets, Wayland ou GPU. Clientes que conectam depois do estado inicial recebem o snapshot enfileirado.
+- Descoberto: vitest 5.1.2 exige Node 22+, incompatível com o Node 20.19.2 da ADR-000; pinado vitest 3.2.4. O postinstall do `esbuild` precisou de aprovação explícita (`allowBuilds: esbuild: true` no workspace) por causa da política de supply-chain do pnpm 12.
+- Evidência: `pnpm --filter @fast-wayland/fw-mock run test` → vitest 3.2.4, 4 testes OK (handshake/snapshot, patches/eventos, comandos sucesso/recusa, rollback otimista); `scripts/check.sh` verde com lockfile congelado.
+- Próximo: M4-06 (layouts puros) e a fatia M3-01/M3-09 (shell host + ponte IPC).
+
 ### 2026-11-27 · @opencode · M4-01
 - Entregue: `@fast-wayland/core` deixa de ser skeleton: `codec.ts` (framing idêntico ao Rust, u32 big-endian + JSON, limite 1 MiB, decoder incremental e validação de mensagens), `state.ts`/`store.ts` (snapshots e patches por slice, `getSnapshot`/`subscribe` para `useSyncExternalStore`, `select` com cache e patches inversos), `client.ts` (`hello`/`hello_ok`, comandos correlacionados com timeout, eventos, `holes`/`ack` e `commandOptimistic` com rollback). `MockTransport` em memória nos testes.
 - Descoberto: rollback otimista precisa restaurar o valor anterior de um `set` (não apenas remover a chave), senão `false` vira `undefined`. Corrigido e coberto por teste.
