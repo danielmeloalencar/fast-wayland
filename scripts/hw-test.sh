@@ -38,7 +38,7 @@ while IFS='|' read -r id title command prereq; do
   printf '         pré-req:   %s\n\n' "$prereq"
 done <<'TESTS'
 M0-04|Spike S1: compositor winit + clientes xdg (foco, mover)|cargo run -p fw-compositor -- --selftest gnome-calculator gnome-calculator|sessão aninhada X11/Wayland; 2 clientes xdg; libxkbcommon-dev
-M0-05|Spike S2: shell WebKitGTK fullscreen com alpha sobre cliente|cargo run -p fw-shell-host (crate criada na M0-05)|M0-05; WebKitGTK 6.0; captura de tela para medir alpha/FPS/RSS
+M0-05|Spike S2: shell WebKitGTK fullscreen com alpha sobre cliente|cargo run -p fw-compositor -- ./target/debug/fw-shell-host gnome-calculator|libwebkitgtk-6.0-dev/GTK4 dev instalados; 1 cliente xdg; logs medem alpha/input-region/FPS/RSS
 M0-06|Spike S3: holes, oclusão e hit-test com 3 janelas|fw dev + página de teste do shell|M0-05; overlay e janelas sobrepostas; captura para conferir z-order
 M0-07|Spike S4: transação de geometria durante arrasto|fw dev + arrasto contínuo do shell|M0-06; gravação em câmera lenta para medir desalinhamento/latência
 M0-08|Spike S5: DRM/KMS + libseat + libinput no TTY|fw run|TTY real; SSH de outra máquina OU Ctrl+Alt+Shift+Esc + watchdog (M1-09)

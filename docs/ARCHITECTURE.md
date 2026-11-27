@@ -21,6 +21,7 @@
 ```
 - **Hipótese padrão (B):** `fw-shell-host` é um processo separado que o compositor inicia, passando um fd de socket Wayland marcado como *privilegiado*. Ele cria um `xdg_toplevel` fullscreen sem decoração por output; o compositor reconhece o cliente privilegiado e o trata como **plano do shell** (não aparece na lista de janelas). Vantagens: isolamento de crash, compositor não linka WebKit, usa pilha madura (WebKitGTK 6.0/GTK4).
 - **Alternativa (A):** WPE WebKit embutido no processo do compositor exportando dmabuf direto. Menos hops, mas acopla estabilidade ao WebKit. Só se B falhar em latência/sincronia.
+- Spike S2 (M0-05): B validada com alpha preservado, `set_input_region` ativa e ~60 fps; RSS ~242 MB/output (orçamento ~250 MB). Rascunho: `docs/adr/ADR-001-processo-webkit.md`; decisão final em M0-10.
 - Pacotes Debian trixie confirmados em M0-03 (ADR-000): WebKitGTK 6.0 `libwebkitgtk-6.0-4`/`-dev` (2.52.6 instalado, 2.54.3 candidato), WPE `libwpewebkit-2.0-1`/`-dev` (2.48.3), `libwpe-1.0-1`, `libwpebackend-fdo-1.0-1`. pnpm não existe nos repos trixie (instalar via npm).
 - 1 página por output: `<Outputs>` do SDK vira contexto do output atual; estado `useState` é **por output**; estado compartilhado usa `useSharedState`/`usePersistedState` (sincronizado via compositor).
 
@@ -77,7 +78,7 @@ Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) pr
 `fw dev`: compositor via winit numa janela, shell-host carregando `http://localhost:<vite>` (HMR) em vez de `fw://` (somente em dev). `fw run`: sessão real, bundle `fw://`. Sessão registrada em `/usr/share/wayland-sessions/fast-wayland.desktop`; unidade systemd --user.
 
 ## 10. Orçamentos (verificados em M9)
-Ocioso: compositor ~0% CPU, sem repaint sem dano. Latência entrada→tela em arrasto ≤ 3 frames. Shell-host ≤ ~250 MB RSS por output (a medir em M0). Crash do shell-host: recuperação < 2 s.
+Ocioso: compositor ~0% CPU, sem repaint sem dano. Latência entrada→tela em arrasto ≤ 3 frames. Shell-host ≤ ~250 MB RSS por output — M0-05 mediu 228→242 MB com WebKitGTK 6.0 (margem estreita; revalidar com 2 outputs). Crash do shell-host: recuperação < 2 s.
 
 ## 11. Riscos principais
 | ID | Risco | Mitigação |

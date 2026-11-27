@@ -27,9 +27,23 @@ impl XdgShellHandler for FwState {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        let app_id = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
+        })
+        .unwrap_or_default();
+        // Plano de shell (M0-05): reconhecer o host pelo app_id. Neste spike
+        // ele ainda é mapeado como janela para poder ser composto/renderizado.
+        let privileged = app_id == "dev.fastwayland.shell.spike";
         let window = Window::new_wayland_window(surface);
         self.space.map_element(window, (0, 0), false);
-        tracing::info!("novo xdg_toplevel mapeado");
+        if privileged {
+            tracing::info!("xdg_toplevel privilegiado (shell host): {app_id}");
+        } else {
+            tracing::info!("novo xdg_toplevel mapeado: {app_id}");
+        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
@@ -65,6 +79,19 @@ impl XdgShellHandler for FwState {
         _edges: smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
     ) {
         tracing::debug!("resize_request ignorado no Spike S1");
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        let app_id = with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|data| data.lock().ok().and_then(|guard| guard.app_id.clone()))
+        })
+        .unwrap_or_default();
+        if app_id == "dev.fastwayland.shell.spike" {
+            tracing::info!("app_id_changed: shell host privilegiado detectado ({app_id})");
+        }
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}

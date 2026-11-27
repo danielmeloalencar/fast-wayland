@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/fw-cli",
     "crates/fw-compositor",
+    "crates/fw-shell-host",
 ]
 
 [workspace.package]

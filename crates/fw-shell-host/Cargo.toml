@@ -1,0 +1,22 @@
+[package]
+name = "fw-shell-host"
+description = "Shell host GTK4 + WebKitGTK 6.0 do fast-wayland"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "fw-shell-host"
+path = "src/main.rs"
+
+[dependencies]
+# gtk4 0.10.3 (rust-version 1.83) é a última série compatível com 1.85.1;
+# webkit6 0.5.0 usa gtk4 ^0.10. Ver ADR-000.
+gtk4 = "=0.10.3"
+webkit6 = "=0.5.0"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
