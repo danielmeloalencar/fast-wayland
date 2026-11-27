@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M6-01
+- Entregue: índice `.desktop` no compositor (`apps.rs`) com parser puro, descoberta em XDG e busca fuzzy; evento `apps` no connect e comando `search_apps`.
+- Evidência: sonda IPC → 45 apps indexados, busca por `calc` em **5,7 ms** com 8 resultados máximos. `scripts/check.sh` verde.
+- Limitação: launch via systemd scope e resolução de tema de ícones em M6-04; permissão de launch continua fechada por padrão (ADR-007).
+
 ### 2026-11-27 · @opencode · M3-08
 - Entregue: `fw dev`/`fw run` injetam `--shell-host=<bin>` e propagam `FW_DEV_URL` (padrão `:5173`) em dev; o shell host carrega a URL do Vite via `load_uri` quando definida, mantendo o bridge IPC injetado. Sem dev URL, permanece o bundle local `fw://`.
 - Evidência: fake compositor confirmou `--winit --shell-host=... --watchdog-seconds=5` e env `FW_DEV_URL`/`FW_BACKEND`; `scripts/check.sh` verde.

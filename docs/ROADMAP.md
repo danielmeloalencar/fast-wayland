@@ -90,7 +90,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [ ] M5-06 · **Gate G2:** `examples/north-star-demo` = código de `north-star.md` (sem mudar API) em hardware real · M4-04,M4-05,M4-10,M5-04 · demonstração registrada
 
 ## M6 — Serviços de desktop
-- [~ @opencode 2026-11-27] M6-01 · Apps: índice .desktop, ícones (tema), fuzzy, lançamento via systemd scope · M2-03 · `useApps` <30 ms/8 resultados
+- [x] M6-01 · Apps: índice .desktop, ícones (tema), fuzzy, lançamento via systemd scope · M2-03 · `useApps` <30 ms/8 resultados · ✔ evidência: tasks/M6-01.md
 - [ ] M6-02 · Tray (StatusNotifierItem + dbusmenu) · M2-03 · ícones/menus de apps reais
 - [ ] M6-03 · Notificações (org.freedesktop.Notifications) com ações · M2-03 · `notify-send` com ações
 - [ ] M6-04 · Sessão: lock (ext-session-lock + PAM), idle, logout/suspend/reboot (logind) · M1-08 · lock não vaza conteúdo; desbloqueio por senha
