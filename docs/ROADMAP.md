@@ -17,7 +17,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 
 ---
 ## INF — Infra do repositório (fazer antes de continuar)
-- [ ] INF-01 · Corrigir `scripts/status.sh`: tratar `[-]`/`[!]`, derivar "Decisões abertas" dos ADRs (campo `Status:` em `docs/adr/*.md`), listar HW pendentes, gate atual correto · — · STATUS não cita ADRs já finais; mostra contagem de HW pendentes
+- [~ @opencode 2026-11-27] INF-01 · Corrigir `scripts/status.sh`: tratar `[-]`/`[!]`, derivar "Decisões abertas" dos ADRs (campo `Status:` em `docs/adr/*.md`), listar HW pendentes, gate atual correto · — · STATUS não cita ADRs já finais; mostra contagem de HW pendentes
 - [ ] INF-02 · `scripts/roadmap-lint.sh` (estados válidos, IDs únicos, deps existentes, `[-]` com motivo+destino, `[x]` sem aceite vazio) e chamar no `check.sh` · — · lint falha para estado inventado
 - [ ] INF-04 · Corrigir `docs/adr/ADR-000-ambiente.md`: o driver NVIDIA registrado (550.163.01) diverge do real (620.70.10 em `nvidia-smi`). Coletar e registrar: `nvidia-smi`, `cat /proc/driver/nvidia/version`, `modinfo nvidia | grep ^version`, `dpkg -l | grep -i nvidia`, `cat /sys/module/nvidia_drm/parameters/modeset`, `glxinfo -B`, `vulkaninfo --summary`; detectar userspace×kernel divergentes e origem da instalação (pacote Debian × instalador NVIDIA) · M0-03 · ADR-000 com versões reais e origem do driver; `fw doctor` passa a ler a versão do módulo de kernel (não só do pacote)
 - [ ] INF-03 · Copiar `docs/spec/north-star.md` (desktop-exemplo normativo) para o repositório e referenciar em `AGENTS.md` · — · arquivo presente; AGENTS manda ler a seção correspondente antes de implementar hook/componente
