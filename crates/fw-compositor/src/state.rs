@@ -28,6 +28,8 @@ use smithay::{
 use crate::{config, CalloopData};
 
 pub struct FwState {
+    /// Configuração efetiva (keymap, repeat, cursor, escalas).
+    pub config: config::Config,
     pub start_time: std::time::Instant,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
@@ -69,6 +71,7 @@ impl FwState {
         dh: &DisplayHandle,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let start_time = std::time::Instant::now();
+        let config = config::from_env();
 
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
@@ -78,15 +81,23 @@ impl FwState {
         let data_device_state = DataDeviceState::new::<Self>(dh);
         let popups = PopupManager::default();
 
-        let mut seat: Seat<Self> = seat_state.new_wl_seat(dh, "winit-spike");
-        let layout = config::from_env().xkb_layout;
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(dh, "fw-seat");
         let xkb = XkbConfig {
-            layout: &layout,
+            layout: &config.xkb_layout,
+            variant: &config.xkb_variant,
+            options: (!config.xkb_options.is_empty()).then(|| config.xkb_options.clone()),
             ..XkbConfig::default()
         };
-        if let Err(err) = seat.add_keyboard(xkb, 200, 25) {
+        let delay = i32::try_from(config.repeat_delay).unwrap_or(200);
+        let rate = i32::try_from(config.repeat_rate).unwrap_or(25);
+        if let Err(err) = seat.add_keyboard(xkb, delay, rate) {
             tracing::error!("failed to add keyboard to seat: {err}");
         }
+        tracing::info!(
+            "seat fw-seat: layout={:?} variant={:?} repeat={delay}/{rate}",
+            config.xkb_layout,
+            config.xkb_variant
+        );
         seat.add_pointer();
 
         let space = Space::default();
@@ -94,6 +105,7 @@ impl FwState {
         let loop_signal = event_loop.get_signal();
 
         Ok(Self {
+            config,
             start_time,
             socket_name,
             display_handle: dh.clone(),
