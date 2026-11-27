@@ -9,6 +9,7 @@ mod damage;
 mod drm;
 mod handlers;
 mod input;
+mod model;
 mod outputs;
 mod state;
 mod watchdog;
@@ -428,6 +429,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let result = crash::run(|| event_loop.run(None, &mut data, |_| {}));
     data.state.log_damage_summary();
+    data.state.log_model_summary();
     watchdog.stop();
     let code = watchdog.exit_code().max(crash::exit_code());
     if code != 0 {

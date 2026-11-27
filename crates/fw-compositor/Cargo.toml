@@ -24,6 +24,9 @@ smithay = { version = "=0.7.0", default-features = false, features = [
     "renderer_gl",
 ] }
 fw-drm-sys = { path = "../fw-drm-sys" }
+fw-ipc = { path = "../fw-ipc" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.145"
 # Carrega temas Xcursor no lado compositor (Smithay 0.7 não expõe loader de tema).
 xcursor = "=0.3.11"
 tracing = "=0.1.44"

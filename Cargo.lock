@@ -560,6 +560,9 @@ name = "fw-compositor"
 version = "0.1.0"
 dependencies = [
  "fw-drm-sys",
+ "fw-ipc",
+ "serde",
+ "serde_json",
  "smithay",
  "tracing",
  "tracing-subscriber",

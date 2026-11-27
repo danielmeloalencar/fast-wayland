@@ -22,7 +22,7 @@ use smithay::{
         wayland_server::{
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::wl_surface::WlSurface,
-            DisplayHandle,
+            DisplayHandle, Resource,
         },
     },
     utils::{Logical, Point, Serial, SERIAL_COUNTER},
@@ -51,7 +51,11 @@ use smithay::{
     },
 };
 
-use crate::{config, cursor, handlers, CalloopData};
+use crate::{
+    config, cursor, handlers,
+    model::{DesktopState, Geometry, OutputState, WindowState, WorkspaceState},
+    CalloopData,
+};
 
 pub struct FwState {
     /// Configuração efetiva (keymap, repeat, cursor, escalas).
@@ -122,6 +126,9 @@ pub struct FwState {
     pub frames_rendered: u64,
     /// Frames ignorados por ausência de dano.
     pub frames_skipped: u64,
+    /// Estado observável do desktop (M2-03) e patches pendentes de IPC.
+    pub model: DesktopState,
+    pub pending_patches: Vec<fw_ipc::SlicePatch>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -256,6 +263,8 @@ impl FwState {
             needs_redraw: true,
             frames_rendered: 0,
             frames_skipped: 0,
+            model: DesktopState::default(),
+            pending_patches: Vec::new(),
         })
     }
 
@@ -369,6 +378,111 @@ impl FwState {
     pub fn frame_rendered(&mut self) {
         self.frames_rendered += 1;
         self.needs_redraw = false;
+        self.sync_model();
+    }
+
+    /// Reconstroi o modelo a partir do Space/outputs e acumula patches por
+    /// slice para o shell (M2-03). A transmissão real fica em M2-04/M3.
+    // escala em porcentagem é positiva e pequena; o clamp evita truncamento.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn sync_model(&mut self) {
+        let mut next = DesktopState::default();
+        let output_name = self
+            .space
+            .outputs()
+            .next()
+            .map_or_else(String::new, |output| output.name().clone());
+
+        next.workspaces.insert(
+            "1".to_owned(),
+            WorkspaceState {
+                id: "1".to_owned(),
+                name: "Desktop 1".to_owned(),
+                output: output_name.clone(),
+                active: true,
+            },
+        );
+
+        for output in self.space.outputs() {
+            let geometry = self
+                .space
+                .output_geometry(output)
+                .map(|rect| Geometry {
+                    x: rect.loc.x,
+                    y: rect.loc.y,
+                    width: rect.size.w,
+                    height: rect.size.h,
+                })
+                .unwrap_or_default();
+            let scale_percent = (output.current_scale().fractional_scale() * 100.0).round();
+            next.outputs.insert(
+                output.name().clone(),
+                OutputState {
+                    name: output.name().clone(),
+                    geometry,
+                    scale_percent: scale_percent as u32,
+                },
+            );
+        }
+
+        let focused = self
+            .seat
+            .get_keyboard()
+            .and_then(|keyboard| keyboard.current_focus())
+            .map(|surface| format!("{:?}", surface.id()));
+        let minimized: Vec<_> = self
+            .minimized_windows
+            .iter()
+            .map(|(window, _)| window.clone())
+            .collect();
+
+        for window in self.space.elements().chain(minimized.iter()) {
+            let Some(toplevel) = window.toplevel() else {
+                continue;
+            };
+            let surface = toplevel.wl_surface();
+            let id = format!("{:?}", surface.id());
+            let geometry = self.space.element_geometry(window).unwrap_or_default();
+            let states = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|data| data.lock().ok().map(|guard| guard.current.states.clone()))
+            });
+            let maximized = states.as_ref().is_some_and(|states| {
+                states.contains(
+                    smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Maximized,
+                )
+            });
+            let fullscreen = states.as_ref().is_some_and(|states| {
+                states.contains(
+                    smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen,
+                )
+            });
+            next.windows.insert(
+                id.clone(),
+                WindowState {
+                    id: id.clone(),
+                    app_id: handlers::desktop_protocols::toplevel_app_id(toplevel),
+                    title: handlers::desktop_protocols::toplevel_title(toplevel),
+                    geometry: Geometry {
+                        x: geometry.loc.x,
+                        y: geometry.loc.y,
+                        width: geometry.size.w,
+                        height: geometry.size.h,
+                    },
+                    workspace_id: "1".to_owned(),
+                    focused: focused.as_ref() == Some(&id),
+                    minimized: minimized.contains(window),
+                    maximized,
+                    fullscreen,
+                },
+            );
+            next.urgency.insert(id, false);
+        }
+
+        self.pending_patches.extend(self.model.diff(&next));
+        self.model = next;
     }
 
     /// Registra um frame ignorado por ausência de mudanças.
@@ -415,6 +529,17 @@ impl FwState {
             )
         });
         tracing::info!("scanout direto: candidato fullscreen opaco = {candidate}");
+    }
+
+    /// Resume o modelo e os patches pendentes para diagnóstico (`--model-test`).
+    pub fn log_model_summary(&self) {
+        tracing::info!(
+            "modelo: {} janela(s), {} workspace(s), {} output(s), {} patch(es) pendente(s)",
+            self.model.windows.len(),
+            self.model.workspaces.len(),
+            self.model.outputs.len(),
+            self.pending_patches.len()
+        );
     }
 
     /// Resume contadores de renderização para diagnóstico (`--damage-test`).
