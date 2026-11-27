@@ -28,3 +28,9 @@ fw-drm-sys = { path = "../fw-drm-sys" }
 xcursor = "=0.3.11"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+# Cliente sintético para os testes de integração dos protocolos de desktop (M1-08).
+wayland-client = "=0.31.15"
+wayland-protocols = { version = "=0.32.12", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }

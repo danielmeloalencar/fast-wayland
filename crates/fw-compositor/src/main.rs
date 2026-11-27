@@ -14,9 +14,12 @@ mod winit;
 
 use std::sync::Arc;
 
-use smithay::reexports::{
-    calloop::{timer::TimeoutAction, timer::Timer, EventLoop},
-    wayland_server::{Display, DisplayHandle},
+use smithay::{
+    output::{Mode, Output, PhysicalProperties, Subpixel},
+    reexports::{
+        calloop::{timer::TimeoutAction, timer::Timer, EventLoop},
+        wayland_server::{Display, DisplayHandle},
+    },
 };
 
 pub use state::FwState;
@@ -55,6 +58,7 @@ fn usage() {
     println!("  --xdg-test        max/min/fullscreen + resize xdg com ack (cliente real)");
     println!("  --relative-test   envia movimento relativo sintético ao ponteiro");
     println!("  --selection-test  publica clipboard/primary do compositor para leitura");
+    println!("  --protocol-test   modo headless: despacha clientes em timer (sem GPU/display)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -70,6 +74,55 @@ fn spawn_client(command: &str, extra: Option<&str>) {
         Ok(_) => tracing::info!("cliente iniciado: {command} {extra:?}"),
         Err(err) => tracing::warn!("falha ao iniciar {command}: {err}"),
     }
+}
+
+/// Modo headless para testes de protocolo: cria um output sintético e despacha
+/// clientes num timer, sem abrir winit/DRM (útil em CI sem GPU/display).
+fn init_headless(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut CalloopData) {
+    let mode = Mode {
+        size: (1280, 720).into(),
+        refresh: 60_000,
+    };
+    let output = Output::new(
+        "headless-0".to_owned(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "fast-wayland".into(),
+            model: "Headless".into(),
+        },
+    );
+    let _global = output.create_global::<FwState>(&data.display_handle);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    output.set_preferred(mode);
+    data.state.space.map_output(&output, (0, 0));
+    tracing::info!("modo protocol-test: output headless 1280x720 criado");
+
+    let timer = Timer::from_duration(std::time::Duration::from_millis(16));
+    if let Err(err) =
+        event_loop
+            .handle()
+            .insert_source(timer, move |_, (): &mut (), data: &mut CalloopData| {
+                let CalloopData {
+                    state,
+                    display_handle,
+                    display,
+                } = data;
+                if let Err(err) = display.dispatch_clients(state) {
+                    tracing::error!("dispatch_clients falhou: {err}");
+                }
+                state.space.refresh();
+                state.popups.cleanup();
+                if let Err(err) = display_handle.flush_clients() {
+                    tracing::error!("flush_clients falhou: {err}");
+                }
+                TimeoutAction::ToDuration(std::time::Duration::from_millis(16))
+            })
+    {
+        tracing::error!("falha ao agendar dispatch headless: {err}");
+    }
+    std::env::set_var("WAYLAND_DISPLAY", &data.state.socket_name);
+    tracing::info!("socket Wayland: {:?}", data.state.socket_name);
 }
 
 // Orquestração do spike (flags de teste, watchdog e spawn) mantida junta para
@@ -154,6 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut xdg_test = false;
     let mut relative_test = false;
     let mut selection_test = false;
+    let mut protocol_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -161,6 +215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--xdg-test",
         "--relative-test",
         "--selection-test",
+        "--protocol-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -170,7 +225,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--geometry-test" => geometry_test = true,
                 "--xdg-test" => xdg_test = true,
                 "--relative-test" => relative_test = true,
-                _ => selection_test = true,
+                "--selection-test" => selection_test = true,
+                _ => protocol_test = true,
             }
         }
     }
@@ -180,16 +236,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if use_drm { "drm/udev" } else { "winit" },
         scales.default
     );
-    if use_drm {
+    if protocol_test {
+        init_headless(&mut event_loop, &mut data);
+    } else if use_drm {
         drm::init_drm(&mut event_loop, &mut data, &scales)?;
     } else {
         winit::init_winit(&mut event_loop, &mut data, &scales)?;
     }
 
-    if !use_drm && clients.is_empty() {
+    if !protocol_test && !use_drm && clients.is_empty() {
         spawn_client("gnome-terminal", None);
         spawn_client("gnome-calculator", None);
-    } else if !use_drm {
+    } else if !protocol_test && !use_drm {
         for client in clients {
             let extra = if client.ends_with("fw-shell-host") {
                 Some(SHELL_REGIONS_ARG)
