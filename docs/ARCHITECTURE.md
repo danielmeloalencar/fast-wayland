@@ -40,7 +40,8 @@ Fullscreen opaco: shell do output é ocultado ⇒ possibilita scanout direto.
 Spike S3 (M0-06): shell desenhado por último sobre 3 clientes em cascata; hit-test programático confirmou `buraco → cliente` e `painel → shell`. Contrato temporário `--regions` (ADR-004 aceita); validação visual por captura fica pendente para M3-03.
 
 ## 4. Input (ADR-004 — aceita)
-- Teclado: atalhos globais (`useKeybind`) são **registrados no compositor** e interceptados antes de qualquer cliente (funcionam com app focado). Foco de teclado: cliente da janela focada, ou shell-host quando um overlay pede captura (`shell.captureKeyboard`).
+- Teclado: atalhos globais (`useKeybind`) são **registrados no compositor** e interceptados antes de qualquer cliente (funcionam com app focado e com o shell travado). Foco de teclado: cliente da janela focada, ou shell-host quando um overlay pede captura (`shell.captureKeyboard`).
+- Evento `keybind` (M2-05): `{ "combo": "Super+1..9", "key": "3", "n": 3 }`; `n` existe só para intervalos `1..9`. `Super+n` também troca o workspace ativo no Rust; a ponte IPC envia o evento ao shell em M3-01.
 - Ponteiro: o SDK reporta ao compositor a lista **ordenada** de regiões de buraco *visíveis* (já descontadas oclusões por elementos marcados `data-fw-capture`: Layer/Overlay/Widget/Taskbar). Ponteiro dentro de buraco ⇒ cliente; fora ⇒ shell-host. Região de input do plano do shell é atualizada via `wl_surface.set_input_region` (atômica com o commit) quando possível.
 - Move/resize interativo: iniciados por `win.startMove()/startResize(edge)`; o compositor gera eventos `window:grab` (posição) para o JS decidir snap; ao soltar emite `window:grab-end` com o ponto final.
 - M0-06 confirmou o roteamento com `gdk_surface_set_input_region`/`wl_surface.set_input_region`; decisões em `docs/adr/ADR-004-input-holes.md` (aceita).

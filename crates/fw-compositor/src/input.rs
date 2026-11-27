@@ -15,7 +15,7 @@ use smithay::{
     utils::SERIAL_COUNTER,
 };
 
-use crate::FwState;
+use crate::{keybinds, FwState};
 
 /// Keycodes do Smithay são evdev + 8 (ver `smithay::backend::input::Keycode`).
 /// evdev `KEY_F2` = 60 → 68.
@@ -56,6 +56,7 @@ impl FwState {
                 let raw_key = event.key_code();
                 let key_code: u32 = raw_key.into();
                 let state = event.state();
+                let was_pressed = self.pressed_keys.contains(&key_code);
 
                 if state == KeyState::Pressed {
                     self.pressed_keys.insert(key_code);
@@ -67,6 +68,15 @@ impl FwState {
                     tracing::warn!("atalho Ctrl+Alt+Shift+Esc: encerrando compositor");
                     self.loop_signal.stop();
                     return;
+                }
+
+                // Atalhos globais são interceptados ANTES do seat (M2-05):
+                // funcionam com app focado e mesmo com o shell travado.
+                if state == KeyState::Pressed && !was_pressed {
+                    let modifiers = keybinds::Modifiers::from_pressed(&self.pressed_keys);
+                    if self.handle_keybind(key_code, modifiers) {
+                        return;
+                    }
                 }
 
                 if let Some(keyboard) = self.seat.get_keyboard() {

@@ -495,7 +495,9 @@ export function Shortcuts() {
   return null;
 }
 ```
- 
+
+> Contrato do mecanismo (M2-05): o compositor intercepta `Super+1..9` antes do cliente e emite `keybind` com `{ combo, key, n }` (`n` presente só em intervalos `1..9`). O workspace ativo muda no Rust mesmo se o shell não responder; o hook `useKeybind` (M4-05) registrará os demais atalhos via IPC.
+
 ## 11. `fw.config.ts` — permissões do desktop
 ```ts
 // @conformance

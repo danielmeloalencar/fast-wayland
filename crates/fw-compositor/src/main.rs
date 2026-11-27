@@ -10,6 +10,7 @@ mod damage;
 mod drm;
 mod handlers;
 mod input;
+mod keybinds;
 mod model;
 mod outputs;
 mod state;
@@ -67,6 +68,7 @@ fn usage() {
     println!("  --crash-test      agenda um panic para validar o crash handler (código 72)");
     println!("  --damage-test     registra contadores de frames e candidato a scanout");
     println!("  --command-test    despacha os comandos M2-04 contra um cliente real");
+    println!("  --keybind-test    injeta Super+3/7/9 e mostra eventos/workspace (M2-05)");
     println!();
     println!("Ambiente: FW_BACKEND=winit|drm, FW_WATCHDOG_SECONDS, FW_OUTPUT_SCALE");
     println!("          FW_XKB_LAYOUT=br(abnt2), FW_XKB_OPTIONS, FW_KEYBOARD_REPEAT_DELAY/RATE");
@@ -220,6 +222,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut crash_test = false;
     let mut damage_test = false;
     let mut command_test = false;
+    let mut keybind_test = false;
     for flag in [
         "--selftest",
         "--holes-test",
@@ -231,6 +234,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "--crash-test",
         "--damage-test",
         "--command-test",
+        "--keybind-test",
     ] {
         if let Some(index) = clients.iter().position(|arg| arg == flag) {
             clients.remove(index);
@@ -244,6 +248,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--protocol-test" => protocol_test = true,
                 "--crash-test" => crash_test = true,
                 "--damage-test" => damage_test = true,
+                "--keybind-test" => keybind_test = true,
                 _ => command_test = true,
             }
         }
@@ -423,6 +428,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         {
             tracing::error!("falha ao agendar command-test: {err}");
+        }
+    }
+
+    if keybind_test {
+        // Sem shell conectado: o atalho é interceptado e aplicado no compositor.
+        let timer = Timer::from_duration(std::time::Duration::from_secs(2));
+        let mut step = 0usize;
+        if let Err(err) =
+            event_loop
+                .handle()
+                .insert_source(timer, move |_, (), data: &mut CalloopData| {
+                    let digits = [3u8, 7, 9];
+                    if step < digits.len() {
+                        let n = digits[step];
+                        if step == 0 {
+                            data.state.focus_first_window();
+                        }
+                        if data.state.simulate_keybind("Super+1..9", n) {
+                            tracing::info!(
+                                "keybind-test: Super+{n} interceptado com app focado e sem shell"
+                            );
+                        } else {
+                            tracing::warn!("keybind-test: Super+{n} não registrado");
+                        }
+                        step += 1;
+                        TimeoutAction::ToDuration(std::time::Duration::from_millis(700))
+                    } else {
+                        data.state.log_keybind_summary();
+                        TimeoutAction::Drop
+                    }
+                })
+        {
+            tracing::error!("falha ao agendar keybind-test: {err}");
         }
     }
 

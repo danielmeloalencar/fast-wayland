@@ -53,6 +53,7 @@ use smithay::{
 
 use crate::{
     config, cursor, handlers,
+    keybinds::{self, KeyBindings},
     model::{DesktopState, Geometry, OutputState, WindowState, WorkspaceState},
     CalloopData,
 };
@@ -129,6 +130,13 @@ pub struct FwState {
     /// Estado observável do desktop (M2-03) e patches pendentes de IPC.
     pub model: DesktopState,
     pub pending_patches: Vec<fw_ipc::SlicePatch>,
+    /// Atalhos globais registrados no compositor (M2-05).
+    pub keybindings: KeyBindings,
+    /// Workspace ativo; `Super+n` muda este valor no Rust (M2-05).
+    pub active_workspace: String,
+    /// Eventos para o shell (`fw_ipc::Message::Event`), drenados quando a
+    /// ponte IPC existir (M3-01).
+    pub pending_events: Vec<fw_ipc::Message>,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -207,6 +215,10 @@ impl FwState {
         let space = Space::default();
         let socket_name = Self::init_wayland_listener(event_loop)?;
         let loop_signal = event_loop.get_signal();
+        let mut keybindings = KeyBindings::default();
+        if let Err(err) = keybindings.install_defaults() {
+            tracing::error!("falha ao instalar keybinds padrão: {err}");
+        }
 
         Ok(Self {
             config,
@@ -265,6 +277,9 @@ impl FwState {
             frames_skipped: 0,
             model: DesktopState::default(),
             pending_patches: Vec::new(),
+            keybindings,
+            active_workspace: "1".to_owned(),
+            pending_events: Vec::new(),
         })
     }
 
@@ -400,15 +415,20 @@ impl FwState {
             .next()
             .map_or_else(String::new, |output| output.name().clone());
 
-        next.workspaces.insert(
-            "1".to_owned(),
-            WorkspaceState {
-                id: "1".to_owned(),
-                name: "Desktop 1".to_owned(),
-                output: output_name.clone(),
-                active: true,
-            },
-        );
+        // Workspaces 1..9 são o destino dos atalhos `Super+1..9` (M2-05).
+        // A gestão real (criar/remover/mover janelas) vem em M5-01.
+        for n in 1..=9u8 {
+            let id = n.to_string();
+            next.workspaces.insert(
+                id.clone(),
+                WorkspaceState {
+                    id: id.clone(),
+                    name: format!("Desktop {n}"),
+                    output: output_name.clone(),
+                    active: id == self.active_workspace,
+                },
+            );
+        }
 
         for output in self.space.outputs() {
             let geometry = self
@@ -569,6 +589,72 @@ impl FwState {
         }
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, Option::<WlSurface>::None, serial);
+        }
+    }
+
+    /// Intercepta um atalho global antes do cliente. Devolve `true` quando a
+    /// tecla foi consumida — nesse caso o chamador não a encaminha ao seat.
+    /// O atalho é aplicado aqui, sem depender de o shell estar respondendo.
+    pub fn handle_keybind(&mut self, key_code: u32, modifiers: keybinds::Modifiers) -> bool {
+        let Some((index, matched)) = self.keybindings.matches(key_code, modifiers) else {
+            return false;
+        };
+        let binding = self.keybindings.bindings()[index].clone();
+        if binding.focus_workspace {
+            if let Some(n) = matched.n {
+                self.active_workspace = n.to_string();
+                self.invalidate();
+                tracing::info!("keybind {}: workspace ativo {}", binding.spec, n);
+            }
+        }
+        let (name, data) = keybinds::event_data(&binding, &matched);
+        // Shell travado não pode acumular eventos sem limite (estabilidade).
+        if self.pending_events.len() >= 64 {
+            self.pending_events.remove(0);
+        }
+        self.pending_events.push(fw_ipc::Message::Event {
+            name: name.clone(),
+            data,
+        });
+        tracing::info!(
+            "keybind {}: evento {} enfileirado ({} pendente(s))",
+            binding.spec,
+            name,
+            self.pending_events.len()
+        );
+        self.sync_model();
+        true
+    }
+
+    /// Injeta um atalho como se a tecla tivesse sido pressionada (testes).
+    pub fn simulate_keybind(&mut self, spec: &str, n: u8) -> bool {
+        let Some(binding) = self.keybindings.find(spec).cloned() else {
+            tracing::warn!("simulate_keybind: {spec} não registrado");
+            return false;
+        };
+        let Some(code) = binding.pattern.key_code_for(n) else {
+            tracing::warn!("simulate_keybind: {spec} não aceita n={n}");
+            return false;
+        };
+        self.handle_keybind(code, binding.pattern.modifiers)
+    }
+
+    /// Eventos prontos para a ponte IPC (M3-01).
+    pub fn drain_events(&mut self) -> Vec<fw_ipc::Message> {
+        std::mem::take(&mut self.pending_events)
+    }
+
+    pub fn log_keybind_summary(&self) {
+        tracing::info!(
+            "keybinds: {} registrado(s), workspace ativo {}, {} evento(s) pendente(s)",
+            self.keybindings.bindings().len(),
+            self.active_workspace,
+            self.pending_events.len()
+        );
+        for event in &self.pending_events {
+            if let fw_ipc::Message::Event { name, data } = event {
+                tracing::info!("evento {name}: {data}");
+            }
         }
     }
 
