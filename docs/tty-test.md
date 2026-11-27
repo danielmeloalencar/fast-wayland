@@ -8,13 +8,13 @@
 
 ```bash
 sudo apt-get install -y seatd libseat-dev libinput-dev
-sudo usermod -aG seat,input "$USER"
+sudo usermod -aG input "$USER"     # Debian trixie NÃO cria grupo "seat"
 sudo systemctl enable --now seatd
-# faça logout/login (ou reboot) para o novo grupo entrar em vigor
-groups   # deve listar "seat" e "input"
+# faça logout/login (ou reboot) para o grupo "input" entrar em vigor
+groups   # deve listar "input"
 ```
 
-`libseat-dev` e `libinput-dev` já vieram com o bootstrap; `seatd` foi acrescentado ao `scripts/bootstrap-trixie.sh`. Sem `seatd`/grupo `seat`, `LibSeatSession::new` falha com `FailedToOpenDevice` — foi o que aconteceu no teste aninhado (modo `--drm` fora do TTY).
+No Debian trixie o pacote `seatd` **não cria um grupo `seat`** — ele roda como root e/ou usa logind. O acesso aos dispositivos de entrada é pelo grupo `input` (`/dev/input/event*` são `root:input 660`); o DRM é `root:video 660` e você já está em `video`. `libseat` escolhe logind ou seatd automaticamente. Sem sessão logind/seat ativa, `LibSeatSession::new` falha com `FailedToOpenDevice` — foi o que aconteceu no teste aninhado (modo `--drm` fora do TTY).
 
 ## Pré-requisitos já atendidos
 
