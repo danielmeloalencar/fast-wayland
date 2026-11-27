@@ -1,0 +1,49 @@
+/**
+ * `@fast-wayland/react` — hooks e componentes do desktop-exemplo.
+ * A política vive aqui; o mecanismo (input, geometria, Wayland) permanece no Rust.
+ */
+export { Shell, ShellContext, OutputContext, WindowContext } from "./context.js";
+export type { ShellProps } from "./context.js";
+export { useShellClient, useOutputId } from "./context.js";
+
+export {
+  Outputs,
+  Desktop,
+  Layer,
+  Overlay,
+  Widget,
+  useClient,
+} from "./components.js";
+export type {
+  DesktopProps,
+  LayerPosition,
+  LayerProps,
+  OutputsProps,
+  OverlayProps,
+  WidgetProps,
+} from "./components.js";
+
+export {
+  useDesktopState,
+  useWindows,
+  useWindow,
+  useWorkspaces,
+  useActiveWorkspace,
+  useOutputs,
+  useOutput,
+  useShell,
+  useKeybind,
+  useClock,
+  usePersistedState,
+  useSharedState,
+  matchesCombo,
+} from "./hooks.js";
+export type { ShellApi } from "./hooks.js";
+
+export type {
+  Edge,
+  FwOutput,
+  FwWindow,
+  FwWorkspace,
+  Rect,
+} from "./state.js";

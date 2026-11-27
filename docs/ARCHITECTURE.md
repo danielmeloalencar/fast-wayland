@@ -56,6 +56,7 @@ Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) pr
 - Protocolo versionado, mensagens: `snapshot`, `patch` (diffs por slice: windows, workspaces, outputs, tray, notifications, apps, session…), `command` (JS→Rust, com id/resultado), `event` (grab, keybind, hotplug…), `holes` (regiões), `ack`.
 - Formato inicial: JSON; tipos definidos em Rust (`serde`) e **gerados para TS** (ts-rs/typeshare). Binário (MessagePack) só se medições pedirem.
 - Store JS (`core`): imutável, assinatura por **slice/selector** (`useWindows(selector)`), compatível com `useSyncExternalStore`. Comandos são otimistas (rollback se o compositor recusar).
+- Camada React (`@fast-wayland/react`, M4-03): `Shell`/`Shell.mount`, `Outputs`, `Desktop`, `Layer`, `Overlay`, `Widget` e hooks (`useWindows`, `useWorkspaces`, `useActiveWorkspace`, `useShell`, `useKeybind`, `useClock`…). O estado wire (`snake_case`) é adaptado para a API camelCase com métodos de comando do `north-star.md`.
 - Persistência (`usePersistedState`): gravada pelo compositor em `$XDG_STATE_HOME/fast-wayland/<app>/state.json`, atômica, broadcast a todas as páginas.
 - Permissões: comandos sensíveis (`launch`, `power`, `lock`) passam por allowlist configurável no manifesto do desktop (`fw.config.ts`).
 

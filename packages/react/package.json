@@ -1,0 +1,28 @@
+{
+  "name": "@fast-wayland/react",
+  "version": "0.1.0",
+  "description": "React SDK do fast-wayland: Shell, Outputs, hooks e estado sincronizado",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fast-wayland/core": "workspace:*",
+    "react": "=19.3.1",
+    "react-dom": "=19.3.1"
+  },
+  "devDependencies": {
+    "@fast-wayland/fw-mock": "workspace:*",
+    "@types/react": "=19.3.3",
+    "@types/react-dom": "=19.3.0",
+    "typescript": "5.7.3",
+    "vitest": "3.2.4"
+  }
+}

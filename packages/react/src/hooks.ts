@@ -1,0 +1,233 @@
+/** Hooks de estado do SDK React (north-star §§2-3, §7). */
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { IpcClient } from "@fast-wayland/core";
+import { WindowContext, useOutputId, useShellClient } from "./context.js";
+import {
+  activeWorkspace,
+  adaptOutputs,
+  adaptWindows,
+  adaptWorkspaces,
+  type FwOutput,
+  type FwWindow,
+  type FwWorkspace,
+} from "./state.js";
+
+/** Estado bruto do compositor (referência estável por mutação). */
+export function useDesktopState() {
+  const client = useShellClient();
+  return useSyncExternalStore(
+    client.store.subscribe,
+    client.store.getSnapshot,
+    client.store.getServerSnapshot,
+  );
+}
+
+export function useWindows<S = FwWindow[]>(selector?: (windows: FwWindow[]) => S): S {
+  const state = useDesktopState();
+  const client = useShellClient();
+  const windows = useMemo(() => adaptWindows(state, client), [state, client]);
+  return selector ? selector(windows) : (windows as S);
+}
+
+/** Vem do `WindowContext` criado pelo `WindowLayer` (M4-04). */
+export function useWindow(): FwWindow | undefined {
+  return useContext(WindowContext);
+}
+
+export function useWorkspaces(): FwWorkspace[] {
+  const state = useDesktopState();
+  const client = useShellClient();
+  return useMemo(() => adaptWorkspaces(state, client), [state, client]);
+}
+
+export function useActiveWorkspace(): FwWorkspace {
+  const state = useDesktopState();
+  const client = useShellClient();
+  return useMemo(() => activeWorkspace(state, client), [state, client]);
+}
+
+export function useOutputs(): FwOutput[] {
+  const state = useDesktopState();
+  const client = useShellClient();
+  return useMemo(() => adaptOutputs(state, client), [state, client]);
+}
+
+export function useOutput(): FwOutput | undefined {
+  const outputs = useOutputs();
+  const id = useOutputId();
+  return outputs.find((output) => output.id === id) ?? outputs[0];
+}
+
+export interface ShellApi {
+  client: IpcClient;
+  activeWindow?: FwWindow;
+  launch(app: string, args?: Record<string, unknown>): void;
+  captureKeyboard(): void;
+  releaseKeyboard(): void;
+  workspaces: {
+    add(): void;
+    remove(id: string): void;
+  };
+}
+
+export function useShell(): ShellApi {
+  const client = useShellClient();
+  const windows = useWindows();
+  return useMemo(
+    () => ({
+      client,
+      activeWindow: windows.find((window) => window.focused),
+      // Comandos de launch/captura entram em M4-05/M6; best-effort por ora.
+      launch: (app: string, args: Record<string, unknown> = {}) => {
+        void client.command("launch", { app, ...args }).catch(() => {});
+      },
+      captureKeyboard: () => {
+        void client.command("capture_keyboard", { enabled: true }).catch(() => {});
+      },
+      releaseKeyboard: () => {
+        void client.command("capture_keyboard", { enabled: false }).catch(() => {});
+      },
+      workspaces: {
+        add: () => {},
+        remove: (_id: string) => {},
+      },
+    }),
+    [client, windows],
+  );
+}
+
+interface ComboMatch {
+  n?: number;
+}
+
+const KEY_ALIASES: Record<string, string[]> = {
+  left: ["arrowleft", "left"],
+  right: ["arrowright", "right"],
+  up: ["arrowup", "up"],
+  down: ["arrowdown", "down"],
+  esc: ["escape", "esc"],
+  return: ["enter", "return"],
+};
+
+/** Parseia `Super+Shift+Left`, `Ctrl+Alt+Q` e intervalos `Super+1..9`. */
+export function matchesCombo(event: KeyboardEvent, combo: string): ComboMatch | null {
+  const parts = combo.split("+").map((part) => part.trim().toLowerCase());
+  if (parts.length === 0) return null;
+  const superKey = parts.includes("super") || parts.includes("mod4");
+  const ctrl = parts.includes("ctrl") || parts.includes("control");
+  const alt = parts.includes("alt") || parts.includes("mod1");
+  const shift = parts.includes("shift");
+  if (
+    event.metaKey !== superKey ||
+    event.ctrlKey !== ctrl ||
+    event.altKey !== alt ||
+    event.shiftKey !== shift
+  ) {
+    return null;
+  }
+  const keyPart = parts.find((part) => !["super", "mod4", "ctrl", "control", "alt", "mod1", "shift"].includes(part));
+  if (!keyPart) return null;
+  const key = event.key.toLowerCase();
+  const range = keyPart.match(/^(\d)\.\.(\d)$/);
+  if (range) {
+    const digit = Number(key);
+    const from = Number(range[1]);
+    const to = Number(range[2]);
+    return Number.isInteger(digit) && digit >= from && digit <= to ? { n: digit } : null;
+  }
+  if (keyPart === "space") return key === " " ? {} : null;
+  const aliases = KEY_ALIASES[keyPart] ?? [keyPart];
+  return aliases.includes(key) ? {} : null;
+}
+
+/** Combinação do compositor (keybind) ou do teclado local quando o shell tem foco. */
+export function useKeybind(combo: string, handler: (n?: number) => void): void {
+  const client = useShellClient();
+  const latest = useRef(handler);
+  useEffect(() => {
+    latest.current = handler;
+  }, [handler]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const match = matchesCombo(event, combo);
+      if (match) latest.current(match.n);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const off = client.onEvent("keybind", (data: unknown) => {
+      if (combo === "Super+1..9" && data && typeof data === "object" && "n" in data) {
+        const value = (data as { n: unknown }).n;
+        if (typeof value === "number") latest.current(value);
+      }
+    });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      off();
+    };
+  }, [client, combo]);
+}
+
+/** Relógio reativo, usado por widgets/taskbar. */
+export function useClock(intervalMs = 1000): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
+/** Persistência local; M2-06 troca o backend para o compositor. */
+export function usePersistedState<T>(key: string, initial: T): [T, (value: T | ((old: T) => T)) => void] {
+  const storageKey = `fw:${key}`;
+  const [value, setValue] = useState<T>(() => {
+    if (typeof window === "undefined") return initial;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      return raw === null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (next: T | ((old: T) => T)) => {
+      setValue((old) => {
+        const resolved = typeof next === "function" ? (next as (value: T) => T)(old) : next;
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(resolved));
+        } catch {
+          // armazenamento cheio/desabilitado não pode quebrar a UI
+        }
+        return resolved;
+      });
+    },
+    [storageKey],
+  );
+  return [value, set];
+}
+
+/** Estado compartilhado entre componentes/monitores via `storage` + contexto local. */
+export function useSharedState<T>(key: string, initial: T): [T, (value: T | ((old: T) => T)) => void] {
+  const [value, set] = usePersistedState(key, initial);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== `fw:${key}` || event.newValue === null) return;
+      try {
+        set(JSON.parse(event.newValue) as T);
+      } catch {
+        // valor corrompido é ignorado
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [key, set]);
+  return [value, set];
+}
