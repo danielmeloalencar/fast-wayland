@@ -1,7 +1,7 @@
 ---
 id: INF-03
 title: north-star.md normativo no repositório e referenciado no AGENTS.md
-status: doing
+status: done
 owner: "@opencode"
 started: 2026-11-27
 deps: []

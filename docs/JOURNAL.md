@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · INF-03
+- Verificado (sem código novo): `docs/spec/north-star.md` está no repositório (531 linhas, 12 blocos `@conformance`, cobrindo Context API, decoração, snap, layouts, taskbar, widgets, overlays, atalhos, permissões e CSS) e `AGENTS.md` manda ler a seção correspondente antes de implementar hook/componente (linha 16). Entrega original no commit `de88525`.
+- Evidência: `wc -l`, `grep -c '@conformance'`, `grep -n north-star AGENTS.md`, `git show --stat de88525`. `scripts/check.sh` segue verde.
+- Próximo: INF-04 (versões reais do driver NVIDIA + `fw doctor` ler o módulo do kernel) e M2-05.
+
 ### 2026-11-27 · @opencode · INF-02
 - Entregue: `scripts/roadmap-lint.sh` valida estados (`[ ]`, `[x]`, `[~ @id AAAA-MM-DD]`, `[!]`, `[-]`), IDs únicos, deps existentes (incluindo fases/gates e expressões `todos ...`), cancelado com motivo+destino e `[x]` com aceite não vazio. Novo `scripts/test-roadmap-lint.sh` (6 mutações inválidas) e ambos integrados no `check.sh`.
 - Descoberto: o motivo de `[!]`/`[-]` pode estar no campo aceite em vez do marcador; o validador aceita as duas formas. O ROADMAP tem 109 tarefas e deps livres (`todos W11`, `todos os anteriores`) que precisaram de exceção explícita.
