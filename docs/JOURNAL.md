@@ -3,6 +3,11 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M2-07
+- Entregue: allowlist do `fw.config.ts`. `PermissionSet` default-restritivo no compositor, comando `set_permissions` enviado por `Shell.mount` e `CommandError::PermissionDenied`. Checagem no nome bruto do comando, antes do parser, para cobrir também comandos ainda não implementados. ADR-007 registrada.
+- Evidência: sonda IPC → `launch firefox` e `lock` recusados com `permissão negada`; 55 testes no bin; `scripts/check.sh` verde.
+- Próximo: M3-05/06/07/08 (mirror, blur, captura de teclado, modo dev) e M5-05/06; M5-06 exige demonstração visual humana final.
+
 ### 2026-11-27 · @opencode · M5-04
 - Entregue: políticas de foco — `set_urgent` (slice `urgency` + evento `window:urgent`), `set_always_on_top` (z-order + evento) e `cycle_focus`/`alt_tab` com direção `next`/`prev`. `useShell().focusNext/focusPrev` expõem a API no React; eventos documentados no ARCHITECTURE §4.
 - Evidência: `--command-test` com `foot` + `gnome-calculator` aceitou 17 comandos (incluindo os novos) e broadcastou os eventos; `scripts/check.sh` verde.
