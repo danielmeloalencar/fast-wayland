@@ -1,6 +1,6 @@
-# ADR-004 — Buracos, recorte de oclusão e hit-test (rascunho)
+# ADR-004 — Buracos, recorte de oclusão e hit-test (aceita)
 
-- **Status:** rascunho (a fechar em M0-10; implementação de produção em M3-03)
+- **Status:** aceita (revisão em M0-10; implementação de produção em M3-03)
 - **Data:** 2026-11-26
 - **Contexto:** Spike S3 (M0-06), com shell WebKitGTK acima de 3 clientes xdg sobrepostos.
 

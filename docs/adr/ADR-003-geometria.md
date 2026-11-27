@@ -1,6 +1,6 @@
-# ADR-003 — Transação de geometria com ack (rascunho)
+# ADR-003 — Transação de geometria com ack (aceita)
 
-- **Status:** rascunho (a fechar em M0-10; integração real em M3-04/M5-02)
+- **Status:** aceita (revisão em M0-10; integração real em M3-04/M5-02)
 - **Data:** 2026-11-26
 - **Contexto:** Spike S4 (M0-07), arrasto contínuo simulado por 10 ciclos `setGeometry`/`ack`.
 

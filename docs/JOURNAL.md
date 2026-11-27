@@ -3,6 +3,12 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M0-10 — Gate G0
+- Congelada a arquitetura: `ARCHITECTURE.md` de candidata para **congelada**, ADR-001/003/004 passaram de rascunho a aceita (ADR-000 já aceita).
+- Riscos reavaliados: R1 (geometria), R2 (alpha/input), R6 (DRM em TTY) e R7 (pin Smithay) mitigados; R3 (blur) e R4 (popups) em aberto para M3; R5 em atenção — pico de RSS 293 MB > teto 250 MB/output.
+- Decisão: qualquer mudança de arquitetura a partir de agora exige nova ADR e reabertura de G0. `scripts/status.sh` passa a mostrar G0 atingido.
+- Limitações herdadas dos spikes: captura visual de oclusão (M3-03), aceite visual da transação (M3-04/M9-03), A/WPE não implementada (só revisitada se M9-03 falhar).
+
 ### 2026-11-26 · humano+@opencode · M0-08
 - Entregue: watchdog (heartbeat + limite absoluto), atalho `Ctrl+Alt+Shift+Esc`, backend DRM/KMS mínimo via libseat/GBM/EGL/GLES e libinput reaproveitando os handlers do spike; `fw-drm-sys` isola o único `unsafe` com comentário `SAFETY`.
 - Correção de trixie: não existe grupo `seat`; `seatd` roda como root/logind e o acesso a `/dev/input` é pelo grupo `input`. Documentado em `docs/tty-test.md`.

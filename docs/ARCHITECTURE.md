@@ -1,6 +1,6 @@
 # ARCHITECTURE — fast-wayland
 
-> Status: **candidata**. Itens marcados 🔬 são hipóteses a validar nos spikes de M0; o resultado vira ADR em `docs/adr/` e este documento é atualizado.
+> Status: **congelada (G0, 2026-11-27)**. As hipóteses 🔬 dos spikes M0 foram validadas e viraram ADRs em `docs/adr/`. Mudanças de arquitetura a partir de agora exigem nova ADR e reabertura de G0.
 
 ## 1. Princípios
 1. **SDK, não compositor em JS.** Rust implementa Wayland, input, DRM/KMS, renderização de superfícies, efeitos. JS/HTML/CSS descreve decoração, painéis, widgets, atalhos e *política* (layout, snap, foco).
@@ -10,7 +10,7 @@
 5. **DX de junior:** o código do `north-star.md` tem que funcionar com mudanças mínimas.
 6. **WebKit do Debian trixie**, nada embutido/vendorizado.
 
-## 2. Modelo de processos (ADR-001 🔬)
+## 2. Modelo de processos (ADR-001 — aceita)
 ```
  fw-compositor (Rust, Smithay)  ← autoridade do estado, único dono de DRM/libinput
    │  Wayland (socket privado, cliente "privilegiado")      │ socket Unix privado (fw-ipc)
@@ -21,11 +21,11 @@
 ```
 - **Hipótese padrão (B):** `fw-shell-host` é um processo separado que o compositor inicia, passando um fd de socket Wayland marcado como *privilegiado*. Ele cria um `xdg_toplevel` fullscreen sem decoração por output; o compositor reconhece o cliente privilegiado e o trata como **plano do shell** (não aparece na lista de janelas). Vantagens: isolamento de crash, compositor não linka WebKit, usa pilha madura (WebKitGTK 6.0/GTK4).
 - **Alternativa (A):** WPE WebKit embutido no processo do compositor exportando dmabuf direto. Menos hops, mas acopla estabilidade ao WebKit. Só se B falhar em latência/sincronia.
-- Spike S2 (M0-05): B validada com alpha preservado, `set_input_region` ativa e ~60 fps; RSS ~242 MB/output (orçamento ~250 MB). Rascunho: `docs/adr/ADR-001-processo-webkit.md`; decisão final em M0-10.
+- Spike S2 (M0-05): B validada com alpha preservado, `set_input_region` ativa e ~60 fps; RSS mediana 240 MB, pico 293 MB/output (teto ~250 MB — ver R5). Decisão final: ADR-001 aceita (B — host separado; A/WPE não implementada).
 - Pacotes Debian trixie confirmados em M0-03 (ADR-000): WebKitGTK 6.0 `libwebkitgtk-6.0-4`/`-dev` (2.52.6 instalado, 2.54.3 candidato), WPE `libwpewebkit-2.0-1`/`-dev` (2.48.3), `libwpe-1.0-1`, `libwpebackend-fdo-1.0-1`. pnpm não existe nos repos trixie (instalar via npm).
 - 1 página por output: `<Outputs>` do SDK vira contexto do output atual; estado `useState` é **por output**; estado compartilhado usa `useSharedState`/`usePersistedState` (sincronizado via compositor).
 
-## 3. Composição: "buracos" (holes) + recorte de oclusão 🔬
+## 3. Composição: "buracos" (holes) + recorte de oclusão (ADR-004 — aceita)
 Ordem de renderização por output (de baixo para cima):
 1. Fundo (cor/clear) e *backdrop effects* (blur) pedidos pelo shell.
 2. **Superfícies de clientes** (em ordem de z do compositor).
@@ -37,17 +37,17 @@ Problema: com o shell acima de todas as superfícies, a moldura da janela B (aba
 **Solução padrão:** o SDK (não o dev) calcula, para cada `Window.Frame`, um `clip-path` que subtrai o retângulo *opaco* (moldura+buraco, sem sombra) das janelas acima dela. Sombras ficam intactas, então o empilhamento natural do DOM faz sombra de A sobre B correta. Overlays do shell (taskbar, launcher) ficam acima por natureza.
 Tipos de buraco: `primary` (superfície real) e `mirror` (cópia escalada da janela para Overview/miniaturas; compositor desenha a textura da janela).
 Fullscreen opaco: shell do output é ocultado ⇒ possibilita scanout direto.
-Spike S3 (M0-06): shell desenhado por último sobre 3 clientes em cascata; hit-test programático confirmou `buraco → cliente` e `painel → shell`. Contrato temporário `--regions` (rascunho `docs/adr/ADR-004-input-holes.md`); validação visual por captura fica pendente.
+Spike S3 (M0-06): shell desenhado por último sobre 3 clientes em cascata; hit-test programático confirmou `buraco → cliente` e `painel → shell`. Contrato temporário `--regions` (ADR-004 aceita); validação visual por captura fica pendente para M3-03.
 
-## 4. Input 🔬
+## 4. Input (ADR-004 — aceita)
 - Teclado: atalhos globais (`useKeybind`) são **registrados no compositor** e interceptados antes de qualquer cliente (funcionam com app focado). Foco de teclado: cliente da janela focada, ou shell-host quando um overlay pede captura (`shell.captureKeyboard`).
 - Ponteiro: o SDK reporta ao compositor a lista **ordenada** de regiões de buraco *visíveis* (já descontadas oclusões por elementos marcados `data-fw-capture`: Layer/Overlay/Widget/Taskbar). Ponteiro dentro de buraco ⇒ cliente; fora ⇒ shell-host. Região de input do plano do shell é atualizada via `wl_surface.set_input_region` (atômica com o commit) quando possível.
 - Move/resize interativo: iniciados por `win.startMove()/startResize(edge)`; o compositor gera eventos `window:grab` (posição) para o JS decidir snap; ao soltar emite `window:grab-end` com o ponto final.
-- M0-06 confirmou o roteamento com `gdk_surface_set_input_region`/`wl_surface.set_input_region`; decisões em `docs/adr/ADR-004-input-holes.md` (rascunho).
+- M0-06 confirmou o roteamento com `gdk_surface_set_input_region`/`wl_surface.set_input_region`; decisões em `docs/adr/ADR-004-input-holes.md` (aceita).
 
-## 5. Sincronia de geometria (ADR-003 🔬)
+## 5. Sincronia de geometria (ADR-003 — aceita)
 Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) precisam mover juntas.
-**Transação de geometria:** JS envia `setGeometry(id, rect, serial)`; compositor guarda como *pendente*; JS aplica no DOM e, em `requestAnimationFrame`, envia `ack(serial)`; o compositor aplica a geometria pendente no **próximo commit do plano do shell** após o ack. Durante o arrasto o custo é ~2 frames de atraso constante, sem desalinhamento. Otimização futura: "sprite proxy" (compositor move a fatia de textura da moldura junto com a superfície). Spike S4 (M0-07): 6 transações aplicadas, média 51,8 ms / máxima 53,0 ms, sempre após ack — rascunho em `docs/adr/ADR-003-geometria.md`. Aceite visual em M3-04/M9-03.
+**Transação de geometria:** JS envia `setGeometry(id, rect, serial)`; compositor guarda como *pendente*; JS aplica no DOM e, em `requestAnimationFrame`, envia `ack(serial)`; o compositor aplica a geometria pendente no **próximo commit do plano do shell** após o ack. Durante o arrasto o custo é ~2 frames de atraso constante, sem desalinhamento. Otimização futura: "sprite proxy" (compositor move a fatia de textura da moldura junto com a superfície). Spike S4 (M0-07): 6 transações aplicadas, média 51,8 ms / máxima 53,0 ms, sempre após ack — ADR-003 aceita. Aceite visual em M3-04/M9-03.
 
 ## 6. IPC e estado (`fw-ipc`)
 - Canal: socket Unix `SOCK_SEQPACKET` privado compositor↔shell-host; shell-host↔JS via `WebKitUserContentManager` (mensagens) e `evaluate_javascript`.
@@ -82,15 +82,15 @@ Problema: moldura (DOM, 1–2 frames de latência) e superfície (compositor) pr
 Ocioso: compositor ~0% CPU, sem repaint sem dano. Latência entrada→tela em arrasto ≤ 3 frames. Shell-host ≤ ~250 MB RSS por output — M0-05 mediu 228→242 MB com WebKitGTK 6.0 (margem estreita; revalidar com 2 outputs). Crash do shell-host: recuperação < 2 s.
 
 ## 11. Riscos principais
-| ID | Risco | Mitigação |
-|---|---|---|
-| R1 | Dessincronia moldura×superfície | ADR-003, transação com ack; spike M0-07 |
-| R2 | Alpha/transparência e input-region no WebKitGTK/GTK4 | spike M0-05; plano A (WPE) |
-| R3 | Blur de fundo (acrylic/mica) precisa ser do compositor (WebKit não vê as superfícies) | componente `Backdrop` + efeito no Rust (M3) |
-| R4 | Popups/menus de clientes sobre o shell | plano de popups acima do shell (§3) |
-| R5 | Consumo de memória do WebKit por output | medir M0-09; considerar página única/OffscreenCanvas |
-| R6 | Drivers/KMS no hardware real | M0-08 cedo; watchdog; SSH |
-| R7 | API do Smithay muda | pin + tarefa dedicada de upgrade |
+| ID | Risco | Status após M0 | Mitigação / próximo passo |
+|---|---|---|---|
+| R1 | Dessincronia moldura×superfície | **Validado** (M0-07): 51,8 ms médios, apply após ack | ADR-003 aceita; integrar ao JS/IPC em M3-04 |
+| R2 | Alpha/transparência e input-region no WebKitGTK/GTK4 | **Validado** (M0-05/06): alpha preservado, 60 fps, hit-test correto | ADR-001/004 aceitas; WPE segue como plano B |
+| R3 | Blur de fundo (acrylic/mica) precisa ser do compositor | **Em aberto** (endereçar em M3-06) | componente `Backdrop` + efeito no Rust |
+| R4 | Popups/menus de clientes sobre o shell | **Em aberto** | plano de popups acima do shell (§3); M1-04/M3 |
+| R5 | Consumo de memória do WebKit por output | **Atenção**: mediana 240 MB, pico 293 MB (teto ~250 MB) | investigar em M3/M9-03; página única/OffscreenCanvas |
+| R6 | Drivers/KMS no hardware real | **Mitigado** (M0-08 em TTY real) | watchdog + `Ctrl+Alt+Shift+Esc` + VT (sem SSH); backends completos em M1-02 |
+| R7 | API do Smithay muda | **Mitigado** | pin `=0.7.0` + `resolver fallback`; upgrade em tarefa dedicada |
 
 ## 12. Diferenças em relação ao exemplo norte (`north-star.md`)
 O exemplo anexo assumia renderer próprio ("sem DOM, CSS subset, Yoga"). **Aqui há DOM e CSS completos do WebKit.** Ajustes ao salvar o exemplo como `north-star.md`:
