@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ffi::OsString,
-    sync::{mpsc::Sender, Arc},
+    sync::Arc,
     time::Instant,
 };
 
@@ -107,8 +107,8 @@ pub struct FwState {
     pub shell_window: Option<Window>,
     /// Contador para dispor clientes em cascata (spike de oclusão).
     pub client_count: usize,
-    /// Geometria pendente da transação (ADR-003): aplicada só após ack + commit.
-    pub pending_geometry: Option<(Window, Point<i32, Logical>, u32)>,
+    /// Transações de geometria em voo (ADR-003): aplicadas após ack e commit do shell.
+    pub tx: crate::tx::TxQueue<Window>,
     /// Configure xdg pendente de ack do cliente (resize programático).
     pub pending_xdg_resize: Option<(WlSurface, Serial)>,
     /// Superfície cujo ack acabou de chegar; usada para medir a nova geometria no commit.
@@ -120,9 +120,6 @@ pub struct FwState {
     pub last_input_serial: Option<Serial>,
     /// Conteúdo oferecido pelo compositor em um server-side drag.
     pub dnd_payload: String,
-    pub tx_serial: u32,
-    pub tx_requested_at: Option<Instant>,
-    pub tx_acked: bool,
     pub tx_applied: u32,
     pub tx_latencies_us: Vec<u128>,
     /// Teclas atualmente pressionadas (para o atalho de emergência).
@@ -165,10 +162,6 @@ pub struct FwState {
     pub focus_before_capture: Option<Window>,
     /// Índice de aplicativos `.desktop` (M6-01).
     pub app_index: Vec<crate::apps::AppEntry>,
-    /// Canal de saída IPC: eventos de input são enviados na hora (sem timer).
-    pub ipc_out: Option<Sender<Vec<u8>>>,
-    /// Fallback de arrasto para janelas CSD que não emitem `xdg_toplevel.move`.
-    pub csd_drag_candidate: Option<(Window, Point<f64, Logical>)>,
 }
 
 /// Geometria pré-estado, usada para restaurar a janela (M5-03).
@@ -185,8 +178,6 @@ pub struct ActiveGrab {
     pub edge: Option<crate::grab::Edge>,
     pub pointer: Point<f64, Logical>,
     pub geometry: crate::grab::Rect,
-    /// Janelas CSD não têm moldura DOM para ack: aplicar direto no compositor.
-    pub immediate: bool,
 }
 
 /// `app_id` usado pelo `fw-shell-host` para ser reconhecido como cliente privilegiado.
@@ -315,16 +306,13 @@ impl FwState {
             seat,
             shell_window: None,
             client_count: 0,
-            pending_geometry: None,
+            tx: crate::tx::TxQueue::new(),
             pending_xdg_resize: None,
             resize_acked_surface: None,
             xdg_resize_acks: 0,
             minimized_windows: Vec::new(),
             last_input_serial: None,
             dnd_payload: "fast-wayland drag".to_owned(),
-            tx_serial: 0,
-            tx_requested_at: None,
-            tx_acked: false,
             tx_applied: 0,
             tx_latencies_us: Vec::new(),
             pressed_keys: HashSet::new(),
@@ -348,8 +336,6 @@ impl FwState {
             keyboard_capture: false,
             focus_before_capture: None,
             app_index: crate::apps::load_index(),
-            ipc_out: None,
-            csd_drag_candidate: None,
         })
     }
 
@@ -1129,72 +1115,74 @@ impl FwState {
         );
     }
 
-    /// `setGeometry(id, rect, serial)` do lado JS: guarda a geometria como pendente.
+    /// `setGeometry(id, rect, serial)` do lado JS: registra a geometria como pendente.
     pub fn request_geometry(&mut self, dx: i32, dy: i32) -> Option<u32> {
         let window = self.first_client()?;
         let location = self.space.element_location(&window)?;
-        if self.pending_geometry.is_some() {
-            tracing::warn!("set_geometry ignorado: transação anterior ainda pendente");
-            return None;
-        }
-        let serial = self.tx_serial;
-        self.tx_serial += 1;
-        self.pending_geometry = Some((window, (location.x + dx, location.y + dy).into(), serial));
-        self.tx_requested_at = Some(Instant::now());
-        self.tx_acked = false;
+        let target = (location.x + dx, location.y + dy);
+        let serial = self.tx.push(window, target, Instant::now());
         tracing::info!(
             "set_geometry serial={serial} alvo=({},{}): pendente",
-            location.x + dx,
-            location.y + dy
+            target.0,
+            target.1
         );
         Some(serial)
     }
 
-    /// `ack(serial)` do lado JS: autoriza a aplicação no próximo commit do shell.
+    /// `ack` sem serial (teste sintético): confirma a transação mais nova.
     pub fn ack_pending(&mut self) {
-        if let Some((_, _, serial)) = self.pending_geometry.as_ref() {
-            self.tx_acked = true;
-            tracing::info!("ack serial={serial}");
+        if let Some(serial) = self.tx.newest_serial() {
+            self.ack_pending_serial(serial);
         }
     }
 
-    /// Ack vindo do IPC: só autoriza se o serial casar com a transação pendente.
+    /// Registra um ack cumulativo; a aplicação espera um commit posterior do shell.
     pub fn ack_pending_serial(&mut self, serial: u32) -> bool {
-        let matches = self
-            .pending_geometry
-            .as_ref()
-            .is_some_and(|(_, _, pending)| *pending == serial);
+        let matches = self.tx.ack(serial, Instant::now());
         if matches {
-            self.tx_acked = true;
-            // Aplica no mesmo instante em que o DOM confirmou o movimento;
-            // esperar o timer de 16 ms deixava o cliente um frame atrasado.
-            self.apply_pending_geometry();
-            tracing::info!("ack IPC serial={serial} autorizado e aplicado");
+            // Garante uma oportunidade de aplicar mesmo com o shell ocioso.
+            self.invalidate();
+            tracing::debug!("ack IPC serial={serial} registrado");
         } else {
-            tracing::warn!("ack IPC serial={serial} não corresponde à transação pendente");
+            // Normal com a fila limitada: seriais antigos já foram aplicados/descartados.
+            tracing::debug!("ack IPC serial={serial} fora da fila (já aplicado ou descartado)");
         }
         matches
     }
 
-    /// Aplicação no commit do plano do shell (redraw): nunca antes do ack.
+    /// Aplica a geometria junto com o buffer novo do shell, no próximo redraw.
+    pub fn note_shell_commit(&mut self) {
+        self.tx.note_shell_commit();
+        self.apply_pending_geometry();
+    }
+
+    /// `true` se `surface` é a superfície raiz do shell host privilegiado.
+    pub fn is_shell_surface(&self, surface: &WlSurface) -> bool {
+        self.shell_window
+            .as_ref()
+            .and_then(Window::toplevel)
+            .is_some_and(|toplevel| toplevel.wl_surface() == surface)
+    }
+
+    /// Aplica as transações prontas (ack + commit posterior, ou timeout).
     pub fn apply_pending_geometry(&mut self) {
-        if !self.tx_acked {
+        let ready = self.tx.take_ready(Instant::now());
+        if ready.is_empty() {
             return;
         }
-        let Some((window, location, serial)) = self.pending_geometry.take() else {
-            return;
-        };
-        self.tx_acked = false;
-        self.needs_redraw = true;
-        self.space.map_element(window, location, true);
-        if let Some(requested) = self.tx_requested_at.take() {
-            let micros = requested.elapsed().as_micros();
+        for applied in ready {
+            self.space
+                .map_element(applied.window, applied.location, true);
+            let micros = applied.latency.as_micros();
             self.tx_latencies_us.push(micros);
             self.tx_applied += 1;
-            tracing::info!("geometria aplicada serial={serial} em {micros}µs (após ack)");
+            tracing::debug!(
+                "geometria aplicada serial={} em {micros}µs (após ack+commit)",
+                applied.serial
+            );
         }
-        // Publica a nova geometria no modelo para o shell (a moldura DOM já
-        // foi movida pelo JS; o patch confirma a posição efetiva do cliente).
+        self.needs_redraw = true;
+        // Durante o grab, a moldura segue `window:grab`, não este patch de confirmação.
         self.sync_model();
     }
 
@@ -1238,71 +1226,12 @@ impl FwState {
         self.invalidate();
     }
 
-    /// Primeira janela cliente CSD (para testes de arrasto do headerbar).
-    pub fn first_csd_window(&self) -> Option<Window> {
-        self.space
-            .elements()
-            .find(|window| {
-                self.is_csd_window(window) && self.shell_window.as_ref() != Some(*window)
-            })
-            .cloned()
-    }
-
-    /// Janela sem negociação de decoração é CSD (desenha a própria barra).
-    pub fn is_csd_window(&self, window: &Window) -> bool {
-        let Some(toplevel) = window.toplevel() else {
-            return false;
-        };
-        let mode = with_states(toplevel.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|data| data.lock().ok().map(|guard| guard.current.decoration_mode))
-        })
-        .flatten();
-        !matches!(mode, Some(Mode::ServerSide))
-    }
-
-    /// Registra um possível arrasto na faixa superior de uma janela CSD.
-    pub fn arm_csd_drag(&mut self, window: &Window, pointer: Point<f64, Logical>) {
-        let geometry = self.space.element_geometry(window).unwrap_or_default();
-        let local_x = pointer.x - f64::from(geometry.loc.x);
-        let local_y = pointer.y - f64::from(geometry.loc.y);
-        // Faixa central do headerbar: bordas ficam livres para os botões
-        // (voltar, min/max/fechar) e menus do cliente CSD.
-        let central = local_x > 80.0 && local_x < f64::from(geometry.size.w) - 140.0;
-        if self.is_csd_window(window) && (0.0..=48.0).contains(&local_y) && central {
-            self.csd_drag_candidate = Some((window.clone(), pointer));
-        }
-    }
-
-    /// Converte o candidato em grab após ultrapassar o limiar de 4 px.
-    pub fn update_csd_drag(&mut self, pointer: Point<f64, Logical>) {
-        let Some((window, start)) = self.csd_drag_candidate.clone() else {
-            return;
-        };
-        if self.grab.is_some() {
-            self.csd_drag_candidate = None;
-            return;
-        }
-        if (pointer.x - start.x).abs() > 4.0 || (pointer.y - start.y).abs() > 4.0 {
-            self.begin_grab(window, None, start, true);
-            self.csd_drag_candidate = None;
-        }
-    }
-
-    /// Cancela um candidato de arrasto CSD (botão solto sem movimento).
-    pub fn cancel_csd_drag(&mut self) {
-        self.csd_drag_candidate = None;
-    }
-
     /// Inicia um grab de mover/redimensionar (M5-02).
     pub fn begin_grab(
         &mut self,
         window: Window,
         edge: Option<crate::grab::Edge>,
         pointer: Point<f64, Logical>,
-        immediate: bool,
     ) {
         let geometry = self.space.element_geometry(&window).unwrap_or_default();
         let id = window
@@ -1319,7 +1248,6 @@ impl FwState {
                 width: geometry.size.w,
                 height: geometry.size.h,
             },
-            immediate,
         });
         self.queue_event(
             "window:grab",
@@ -1343,11 +1271,7 @@ impl FwState {
         let Some(grab) = self.grab.clone() else {
             return;
         };
-        // ADR-003: uma transação por vez. O DOM move primeiro, confirma com
-        // ack(serial) e só então o compositor aplica — sem "cliente adiante".
-        if !grab.immediate && self.pending_geometry.is_some() {
-            return;
-        }
+        // ADR-003: várias posições podem ficar em voo; a mais nova confirmada vence.
         let dx = (pointer.x - grab.pointer.x).round() as i32;
         let dy = (pointer.y - grab.pointer.y).round() as i32;
         let next = match grab.edge {
@@ -1367,20 +1291,10 @@ impl FwState {
         let mut grab_serial = None;
         if let Some(toplevel) = grab.window.toplevel() {
             if grab.edge.is_none() {
-                if grab.immediate {
-                    // CSD: não existe moldura DOM para enviar ack; aplica direto.
-                    self.space
-                        .map_element(grab.window.clone(), (next.x, next.y), true);
-                    self.invalidate();
-                } else {
-                    let serial = self.tx_serial;
-                    self.tx_serial += 1;
-                    self.pending_geometry =
-                        Some((grab.window.clone(), (next.x, next.y).into(), serial));
-                    self.tx_requested_at = Some(Instant::now());
-                    self.tx_acked = false;
-                    grab_serial = Some(serial);
-                }
+                let serial = self
+                    .tx
+                    .push(grab.window.clone(), (next.x, next.y), Instant::now());
+                grab_serial = Some(serial);
             } else {
                 let size = (next.width, next.height).into();
                 toplevel.with_pending_state(|state| {
@@ -1409,9 +1323,9 @@ impl FwState {
         let Some(grab) = self.grab.take() else {
             return;
         };
-        // Não deixar a janela presa numa transação sem ack no fim do arrasto.
-        if self.pending_geometry.is_some() {
-            self.tx_acked = true;
+        // A posição final vale mesmo que o JS ainda não tenha confirmado.
+        if !self.tx.is_empty() {
+            self.tx.force_ready(Instant::now());
             self.apply_pending_geometry();
         }
         let geometry = self
@@ -1437,28 +1351,15 @@ impl FwState {
         self.sync_model();
     }
 
-    /// Publica um evento IPC. Eventos de input vão direto para a thread IPC:
-    /// esperar o timer de 16 ms adicionava um frame visível de atraso no arrasto.
+    /// Enfileira um evento IPC para todos os shells (fila limitada por estabilidade).
     pub fn queue_event(&mut self, name: &str, data: serde_json::Value) {
-        let message = fw_ipc::Message::Event {
-            name: name.to_owned(),
-            data,
-        };
-        if let Some(out) = &self.ipc_out {
-            match crate::ipc::frame(&message) {
-                Ok(frame) => {
-                    if out.send(frame).is_err() {
-                        tracing::warn!("IPC: thread de saída encerrada ao publicar {name}");
-                    }
-                }
-                Err(err) => tracing::warn!("IPC: falha ao codificar evento {name}: {err}"),
-            }
-            return;
-        }
         if self.pending_events.len() >= 64 {
             self.pending_events.remove(0);
         }
-        self.pending_events.push(message);
+        self.pending_events.push(fw_ipc::Message::Event {
+            name: name.to_owned(),
+            data,
+        });
     }
 
     /// `usePersistedState`: grava no disco e avisa todos os outputs.

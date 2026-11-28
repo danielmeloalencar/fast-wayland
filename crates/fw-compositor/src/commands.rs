@@ -505,14 +505,11 @@ impl FwState {
                 serial,
                 ..
             } => {
-                if self.pending_geometry.is_some() {
+                if !self.tx.is_empty() {
                     return Err(CommandError::InvalidRange("pending_geometry"));
                 }
-                let location = (x, y).into();
-                self.pending_geometry = Some((window, location, serial));
-                self.tx_serial = serial + 1;
-                self.tx_requested_at = Some(std::time::Instant::now());
-                self.tx_acked = false;
+                self.tx
+                    .push_with_serial(window, (x, y), serial, std::time::Instant::now());
                 self.invalidate();
                 let _ = width;
                 let _ = height;
@@ -524,10 +521,7 @@ impl FwState {
                     .get_pointer()
                     .map(|pointer| pointer.current_location())
                     .unwrap_or_default();
-                // Arrastos interativos aplicam direto (padrão Domicile): o DOM
-                // move no mesmo frame e o compositor não espera ack. ADR-003
-                // continua valendo para setGeometry discreto (snap/layout).
-                self.begin_grab(window.clone(), None, pointer, true);
+                self.begin_grab(window.clone(), None, pointer);
                 Ok(json!({"grab": "move", "id": id}))
             }
             Command::StartResize { edge, .. } => {
@@ -538,7 +532,7 @@ impl FwState {
                     .get_pointer()
                     .map(|pointer| pointer.current_location())
                     .unwrap_or_default();
-                self.begin_grab(window.clone(), Some(parsed), pointer, false);
+                self.begin_grab(window.clone(), Some(parsed), pointer);
                 Ok(json!({"grab": edge, "id": id}))
             }
             Command::SetUrgent { enabled, .. } => {

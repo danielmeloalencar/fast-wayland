@@ -69,6 +69,11 @@ const HTML: &str = r#"<!doctype html>
   let state = { windows: {}, workspaces: {}, outputs: {}, urgency: {} };
   let frameId = null;
   let tested = false;
+  // Durante o grab, somente window:grab move a moldura; patches confirmam o
+  // cliente depois e não podem reposicionar o DOM com uma geometria antiga.
+  let grabbingId = null;
+  let pendingGrab = null;
+  let grabFramePending = false;
   const $ = (id) => document.getElementById(id);
   // Apps CSD (ex.: GNOME Calculator) já desenham sua própria barra: não
   // dobrar a moldura. O compositor publica `decorations` no modelo (M5-03+).
@@ -117,8 +122,8 @@ const HTML: &str = r#"<!doctype html>
         resolve();
       };
       requestAnimationFrame(finish);
-      // WebKit pode throttlar rAF em janela oculta; fallback garante o ack.
-      setTimeout(finish, 16);
+      // Um fallback curto confirmaria antes de o WebKit pintar.
+      setTimeout(finish, 50);
     })).then(() => {
       window.__fwGeoPending = false;
       window.__fwLastTx = serial;
@@ -126,6 +131,18 @@ const HTML: &str = r#"<!doctype html>
       window.__fwGeoPending = false;
       window.__fwLastResult = 'geo erro: ' + error.message;
     });
+  }
+
+  function applyGrabFrame() {
+    grabFramePending = false;
+    const grab = pendingGrab;
+    pendingGrab = null;
+    if (!grab || grabbingId === null) return;
+    positionFrame(grab.geometry);
+    // O ack autoriza o commit DESTA pintura. Esperar um segundo rAF deixava
+    // a superfície um quadro inteiro atrás da moldura durante movimentos rápidos.
+    // O Rust ainda só aplica após um wl_surface.commit posterior ao ack.
+    if (grab.serial !== undefined && grab.serial !== null) window.fw.ack(grab.serial);
   }
 
   let lastHoles = '';
@@ -147,13 +164,17 @@ const HTML: &str = r#"<!doctype html>
   let lastMaximized = false;
   function positionFrame(g, maximized = lastMaximized) {
     const frame = $('frame');
-    const top = maximized ? g.y : g.y - BAR_HEIGHT;
-    // transform evita reflow a cada pointermove (mesma ideia do Domicile).
-    frame.style.left = '0px';
-    frame.style.top = '0px';
-    frame.style.transform = 'translate(' + g.x + 'px,' + top + 'px)';
+    frame.style.left = g.x + 'px';
+    if (maximized) {
+      // Maximizado: a janela ocupa o output; a barra fica dentro do topo.
+      frame.style.top = g.y + 'px';
+      frame.style.height = g.height + 'px';
+    } else {
+      // Normal: barra ACIMA do cliente, sem cobrir conteúdo.
+      frame.style.top = (g.y - BAR_HEIGHT) + 'px';
+      frame.style.height = (g.height + BAR_HEIGHT) + 'px';
+    }
     frame.style.width = g.width + 'px';
-    frame.style.height = (maximized ? g.height : g.height + BAR_HEIGHT) + 'px';
     sendHoles();
   }
 
@@ -163,7 +184,9 @@ const HTML: &str = r#"<!doctype html>
     if (!window) { frame.hidden = true; sendHoles(); return; }
     frame.hidden = false;
     lastMaximized = Boolean(window.maximized);
-    positionFrame(window.geometry || { x: 0, y: 0, width: 1, height: 1 });
+    if (grabbingId !== window.id) {
+      positionFrame(window.geometry || { x: 0, y: 0, width: 1, height: 1 });
+    }
     $('bar-title').textContent = window.title || window.app_id;
     $('btn-max').textContent = window.maximized ? '❐' : '□';
     frameId = window.id;
@@ -192,9 +215,22 @@ const HTML: &str = r#"<!doctype html>
       $('event').textContent = 'atalho: n=' + (message.data && message.data.n !== undefined ? message.data.n : '?');
     }
     if (message.type === 'event' && message.name === 'window:grab'
-        && message.data && message.data.id === frameId && message.data.geometry) {
-      // Correção autoritativa: o compositor manda a geometria real aplicada.
-      positionFrame(message.data.geometry);
+        && message.data && message.data.id === frameId) {
+      grabbingId = frameId;
+      if (message.data.geometry) {
+        // Coalesce motion events: só a posição mais nova importa neste quadro.
+        pendingGrab = message.data;
+        if (!grabFramePending) {
+          grabFramePending = true;
+          requestAnimationFrame(applyGrabFrame);
+        }
+      }
+    }
+    if (message.type === 'event' && message.name === 'window:grab-end'
+        && message.data && message.data.id === frameId) {
+      grabbingId = null;
+      pendingGrab = null;
+      if (message.data.geometry) positionFrame(message.data.geometry);
     }
   });
 
@@ -205,31 +241,12 @@ const HTML: &str = r#"<!doctype html>
     if (!frameId || !state.windows[frameId]) return;
     window.fw.command('maximize', { id: frameId, enabled: !state.windows[frameId].maximized });
   });
-  // Padrão Domicile adaptado ao WebKit: caixa e origem fixas no pointerdown,
-  // delta aplicado direto no DOM a cada pointermove. O compositor aplica a
-  // mesma caixa no cliente via start_move, sem ida-e-volta por IPC.
-  let grab = null;
+  // Arrasto feito pelo compositor (grab): evita ida-e-volta por comando a
+  // cada pointermove e mantém moldura/superfície alinhadas.
   $('bar').addEventListener('pointerdown', (event) => {
-    if (event.target.closest('button') || !frameId || !state.windows[frameId]) return;
-    grab = {
-      from: { x: event.clientX, y: event.clientY },
-      box: state.windows[frameId].geometry,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.target.closest('button') || !frameId) return;
     window.fw.command('start_move', { id: frameId });
   });
-  // Escutas no window: elevar a janela pode remontar o elemento da barra.
-  window.addEventListener('pointermove', (event) => {
-    if (!grab || !frameId) return;
-    const dx = event.clientX - grab.from.x;
-    const dy = event.clientY - grab.from.y;
-    positionFrame({
-      x: grab.box.x + dx, y: grab.box.y + dy,
-      width: grab.box.width, height: grab.box.height,
-    });
-  });
-  window.addEventListener('pointerup', () => { grab = null; });
-  window.addEventListener('pointercancel', () => { grab = null; });
   window.addEventListener('load', () => setTimeout(sendHoles, 300));
   window.addEventListener('resize', sendHoles);
   render();
@@ -408,7 +425,7 @@ fn build_window(
     let probe_frame = webview.clone();
     glib::timeout_add_local_once(Duration::from_secs(4), move || {
         probe_frame.evaluate_javascript(
-            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|dom=' + document.getElementById('frame').style.transform + '|geo=' + (state.windows[frameId] ? state.windows[frameId].geometry.x : '-') + '|tx=' + (window.__fwLastTx || '-')",
+            "document.getElementById('frame').hidden + '|' + document.getElementById('bar-title').textContent + '|dom=' + document.getElementById('frame').style.left + '|geo=' + (state.windows[frameId] ? state.windows[frameId].geometry.x : '-') + '|tx=' + (window.__fwLastTx || '-')",
             None,
             None,
             None::<&gtk4::gio::Cancellable>,

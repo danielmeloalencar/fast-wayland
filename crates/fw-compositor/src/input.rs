@@ -84,8 +84,11 @@ impl FwState {
                         FilterResult::Forward
                     });
                 }
-                // O compositor é a autoridade do movimento: F2 move a primeira janela.
-                if key_code == KEY_MOVE && state == KeyState::Pressed {
+                // Gancho de teste do spike: não desviar F2 dos aplicativos em uso normal.
+                if key_code == KEY_MOVE
+                    && state == KeyState::Pressed
+                    && std::env::var_os("FW_DEBUG_KEYS").is_some()
+                {
                     self.move_first_window(40, 30);
                 }
             }
@@ -110,7 +113,6 @@ impl FwState {
                         },
                     );
                     pointer.frame(self);
-                    self.update_csd_drag(pos);
                     if self.grab.is_some() {
                         self.update_grab(pos);
                     }
@@ -122,11 +124,8 @@ impl FwState {
                 let button = event.button_code();
                 let button_state = event.state();
 
-                if button_state == ButtonState::Released {
-                    self.cancel_csd_drag();
-                    if self.grab.is_some() {
-                        self.end_grab();
-                    }
+                if button_state == ButtonState::Released && self.grab.is_some() {
+                    self.end_grab();
                 }
                 if button_state == ButtonState::Pressed
                     && self.grab.is_none()
@@ -139,16 +138,6 @@ impl FwState {
                         self.window_under_with_holes(pointer.current_location())
                     });
                     if let Some(window) = under {
-                        // Apps CSD não pedem xdg_toplevel.move neste ambiente;
-                        // armar o arrasto na faixa do headerbar dá o mesmo grabbed.
-                        if button == 0x110 {
-                            let location = self
-                                .seat
-                                .get_pointer()
-                                .map(|pointer| pointer.current_location())
-                                .unwrap_or_default();
-                            self.arm_csd_drag(&window, location);
-                        }
                         self.focus_window(&window, serial);
                     } else {
                         self.clear_focus(serial);
@@ -219,10 +208,9 @@ impl FwState {
                 let under = self.surface_under_with_holes(pointer.current_location());
                 pointer.relative_motion(self, under, &motion);
                 pointer.frame(self);
-                let location = pointer.current_location();
-                let moved = location + event.delta();
-                self.update_csd_drag(moved);
                 if self.grab.is_some() {
+                    let location = pointer.current_location();
+                    let moved = location + event.delta();
                     self.update_grab(moved);
                 }
             }

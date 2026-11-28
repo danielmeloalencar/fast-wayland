@@ -3,6 +3,23 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · ack autoriza a pintura do mesmo quadro
+- Feedback visual: restavam 10–20 px de separação em movimentos rápidos. O log mostrou 35–52 ms entre movimento e aplicação, mas apenas 2–5 ms entre ack e aplicação: o segundo rAF era o custo dominante.
+- O shell agora posiciona a moldura e envia o ack no mesmo rAF. O Rust continua exigindo um `wl_surface.commit` posterior ao ack, portanto o conteúdo não é liberado antes do commit da pintura; somente a espera de um quadro extra foi removida.
+- Evidência: 10 testes de `tx`, clippy e build do workspace verdes. **Validação visual pendente:** repetir o arrasto rápido do `foot` e medir a separação residual.
+
+### 2026-11-27 · @opencode · acks sobrevivem a rajadas do ponteiro
+- Feedback visual: a moldura se movia, mas o `foot` só saltava para a posição final. A fila de 6 posições descartava o serial pintado antes do ack de dois rAF + IPC chegar; `end_grab` então forçava somente a última posição. O teste sintético com 120 ms entre movimentos não exercitava esse caso.
+- Capacidade ajustada para 128 posições (128 ms a 1000 eventos/s), mantendo o limite de memória e a política de posição mais nova confirmada. Nova regressão injeta 20 movimentos antes do ack da posição 12 e exige aplicação dela, preservando as 7 mais novas ainda não confirmadas.
+- **Validação visual pendente:** repetir o arrasto real do `foot`; agora deve haver aplicações intermediárias, não somente o flush de `window:grab-end`.
+
+### 2026-11-27 · @opencode · arrasto transacional após pintura
+- Restaurado na working tree o fluxo de `5a940cc`, base correspondente à análise externa, substituindo o arrasto imediato inspirado no Domicile. O Chromium do Domicile compõe DOM e cliente no mesmo frame; no WebKit separado, aplicar o cliente imediatamente deixava a decoração para trás.
+- Adicionada fila ADR-003 com até 6 transações, ack cumulativo e posição absoluta mais nova vencedora. O shell agrupa eventos por rAF, confirma no rAF seguinte e ignora patches de posição durante o grab; o Rust aplica somente após ack e um commit real da superfície raiz do shell (ou timeout), forçando a posição final ao soltar.
+- `set_geometry` preserva o serial do protocolo JS. Também entraram as correções independentes: hit-test do React reage à geometria e inclui resize handles, apenas botão esquerdo inicia move e F2 de teste exige `FW_DEBUG_KEYS=1`.
+- Evidência: 9 testes de `tx`, `scripts/check.sh` verde e `fw dev --grab-test foot gnome-calculator` com `ack IPC serial=2/3` → `geometria aplicada ... após ack+commit` (57,977/71,336 ms). Código 70 ao final é o watchdog esperado.
+- **Validação visual pendente:** arrastar o `foot` e confirmar conteúdo+moldura alinhados; o rollback também retira os fallbacks CSD/IPC imediato posteriores à base, que não devem ser reintroduzidos sem preservar esta invariante.
+
 ### 2026-11-27 · @opencode · botões CSD e alinhamento da moldura
 - O fallback de arrasto CSD interceptava toda a faixa superior, engolindo cliques em min/max/fechar/menu do GNOME Calculator. Agora só arma o drag na faixa **central** do headerbar (80 px descritos à esquerda e 140 px à direita ficam livres para os botões do cliente).
 - A moldura passou a usar `transform: translate(...)` em vez de `left/top`, evitando reflow a cada `pointermove`; voltou também a correção autoritativa via evento `window:grab` (geometria real aplicada pelo compositor) para eliminar divergência acumulada.

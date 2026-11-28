@@ -30,7 +30,9 @@ export function useHoleReport(outputId: string, revision: unknown): void {
     const report = () => {
       const regions: Region[] = [];
       for (const element of Array.from(
-        document.querySelectorAll<HTMLElement>("[data-fw-visible], [data-fw-titlebar]"),
+        document.querySelectorAll<HTMLElement>(
+          "[data-fw-visible], [data-fw-titlebar], [data-fw-resize]",
+        ),
       )) {
         const rect = element.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) continue;
@@ -88,7 +90,10 @@ export function WindowLayer({ layout, decoration, className }: WindowLayerProps)
       ),
     [here, layout, area.width, area.height],
   );
-  useHoleReport(outputId, placements.length);
+  const holeRevision = placements
+    .map((p) => `${p.id}:${p.x},${p.y},${p.width},${p.height}`)
+    .join("|");
+  useHoleReport(outputId, holeRevision);
   return (
     <div className={className} data-fw-window-layer="">
       {placements.map((placement) => {
@@ -211,6 +216,7 @@ export function TitleBar({ className, onDoubleClick, children }: TitleBarProps) 
       className={className}
       onDoubleClick={onDoubleClick}
       onPointerDown={(event) => {
+        if (event.button !== 0) return;
         if ((event.target as HTMLElement).closest("button")) return;
         win.startMove();
       }}

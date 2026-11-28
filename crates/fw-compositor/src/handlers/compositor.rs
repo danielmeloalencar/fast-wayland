@@ -38,11 +38,14 @@ impl CompositorHandler for FwState {
         // Um buffer commitado pode ter mudado a imagem de qualquer superfície.
         self.needs_redraw = true;
         on_commit_buffer_handler::<Self>(surface);
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if self.is_shell_surface(&root) {
+            self.note_shell_commit();
+        }
         if !is_sync_subsurface(surface) {
-            let mut root = surface.clone();
-            while let Some(parent) = get_parent(&root) {
-                root = parent;
-            }
             if let Some(window) = self
                 .space
                 .elements()
