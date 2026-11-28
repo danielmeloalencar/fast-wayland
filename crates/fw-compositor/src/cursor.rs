@@ -15,6 +15,7 @@ use smithay::{
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 render_elements,
                 surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement},
+                texture::TextureRenderElement,
                 Kind,
             },
             ImportAll, ImportMem, Renderer,
@@ -32,6 +33,7 @@ render_elements! {
     pub CursorRenderElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Named = MemoryRenderBufferRenderElement<R>,
+    DragProxy = TextureRenderElement<R::TextureId>,
 }
 
 /// Imagem de cursor carregada do tema e pronta para importar como textura.

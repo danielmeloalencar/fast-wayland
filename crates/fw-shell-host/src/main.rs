@@ -74,6 +74,9 @@ const HTML: &str = r#"<!doctype html>
   let grabbingId = null;
   let pendingGrab = null;
   let grabFramePending = false;
+  // O proxy escondeu a moldura; patches recebidos durante o arrasto não podem
+  // torná-la visível na posição antiga.
+  let proxyHiding = false;
   const $ = (id) => document.getElementById(id);
   // Apps CSD (ex.: GNOME Calculator) já desenham sua própria barra: não
   // dobrar a moldura. O compositor publica `decorations` no modelo (M5-03+).
@@ -139,6 +142,7 @@ const HTML: &str = r#"<!doctype html>
     pendingGrab = null;
     if (!grab || grabbingId === null) return;
     positionFrame(grab.geometry);
+    sendHoles();
     // O ack autoriza o commit DESTA pintura. Esperar um segundo rAF deixava
     // a superfície um quadro inteiro atrás da moldura durante movimentos rápidos.
     // O Rust ainda só aplica após um wl_surface.commit posterior ao ack.
@@ -175,17 +179,17 @@ const HTML: &str = r#"<!doctype html>
       frame.style.height = (g.height + BAR_HEIGHT) + 'px';
     }
     frame.style.width = g.width + 'px';
-    sendHoles();
   }
 
   function renderFrame() {
     const window = clientWindow();
     const frame = $('frame');
-    if (!window) { frame.hidden = true; sendHoles(); return; }
-    frame.hidden = false;
+    if (!window) { proxyHiding = false; frame.hidden = true; sendHoles(); return; }
+    if (!proxyHiding) frame.hidden = false;
     lastMaximized = Boolean(window.maximized);
     if (grabbingId !== window.id) {
       positionFrame(window.geometry || { x: 0, y: 0, width: 1, height: 1 });
+      sendHoles();
     }
     $('bar-title').textContent = window.title || window.app_id;
     $('btn-max').textContent = window.maximized ? '❐' : '□';
@@ -217,6 +221,18 @@ const HTML: &str = r#"<!doctype html>
     if (message.type === 'event' && message.name === 'window:grab'
         && message.data && message.data.id === frameId) {
       grabbingId = frameId;
+      if (message.data.proxy) {
+        // O compositor já capturou a moldura. Escondê-la antes do ack garante
+        // que o proxy nunca desenhe em cima de uma cópia ainda visível.
+        proxyHiding = true;
+        $('frame').hidden = true;
+        sendHoles();
+        const serial = message.data.proxy_serial;
+        if (serial !== undefined && serial !== null) {
+          requestAnimationFrame(() => window.fw.ack(serial));
+        }
+        return;
+      }
       if (message.data.geometry) {
         // Coalesce motion events: só a posição mais nova importa neste quadro.
         pendingGrab = message.data;
@@ -231,6 +247,14 @@ const HTML: &str = r#"<!doctype html>
       grabbingId = null;
       pendingGrab = null;
       if (message.data.geometry) positionFrame(message.data.geometry);
+      if (message.data.proxy_finish_serial !== undefined
+          && message.data.proxy_finish_serial !== null) {
+        proxyHiding = false;
+        $('frame').hidden = false;
+        sendHoles();
+        const serial = message.data.proxy_finish_serial;
+        requestAnimationFrame(() => window.fw.ack(serial));
+      }
     }
   });
 
@@ -245,7 +269,14 @@ const HTML: &str = r#"<!doctype html>
   // cada pointermove e mantém moldura/superfície alinhadas.
   $('bar').addEventListener('pointerdown', (event) => {
     if (event.target.closest('button') || !frameId) return;
-    window.fw.command('start_move', { id: frameId });
+    const rect = $('frame').getBoundingClientRect();
+    window.fw.command('start_move', {
+      id: frameId,
+      frame: {
+        x: Math.round(rect.left), y: Math.round(rect.top),
+        width: Math.round(rect.width), height: Math.round(rect.height)
+      }
+    });
   });
   window.addEventListener('load', () => setTimeout(sendHoles, 300));
   window.addEventListener('resize', sendHoles);
@@ -417,6 +448,22 @@ fn build_window(
             |result| match result {
                 Ok(value) => tracing::info!("bridge JS → IPC: {}", value.to_str()),
                 Err(err) => tracing::warn!("falha ao ler resultado do bridge: {err}"),
+            },
+        );
+    });
+
+    // Durante o `--grab-test`, o proxy deve manter a moldura escondida mesmo
+    // com patches chegando (regressão do fantasma na posição antiga).
+    let probe_hidden = webview.clone();
+    glib::timeout_add_local_once(Duration::from_millis(2200), move || {
+        probe_hidden.evaluate_javascript(
+            "\"hidden=\" + document.getElementById('frame').hidden + \"|left=\" + document.getElementById('frame').style.left",
+            None,
+            None,
+            None::<&gtk4::gio::Cancellable>,
+            |result| match result {
+                Ok(value) => tracing::info!("moldura durante grab sintético: {}", value.to_str()),
+                Err(err) => tracing::warn!("falha ao ler moldura durante grab: {err}"),
             },
         );
     });

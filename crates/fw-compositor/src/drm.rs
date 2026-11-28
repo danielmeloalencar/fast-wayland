@@ -112,6 +112,7 @@ fn draw_output(
     }
     // ADR-003: aplicar pendente (após ack) no mesmo commit em que o shell desenha.
     data.state.apply_pending_geometry();
+    data.state.tick_proxy();
     let out = runtime
         .outputs
         .iter_mut()
@@ -135,6 +136,7 @@ fn draw_output(
             .output_geometry(&out.output)
             .unwrap_or_default();
         let scale = out.output.current_scale().fractional_scale();
+        data.state.capture_drag_proxy(renderer);
         let mut elements = cursor::cursor_elements(
             renderer,
             &mut data.state.cursor_theme,
@@ -143,6 +145,12 @@ fn draw_output(
             geometry,
             scale,
         );
+        if let Some(proxy) = data.state.drag_proxy.as_ref() {
+            if let Some(element) = proxy.render_element(geometry.loc, scale) {
+                // Abaixo do cursor: o ponteiro continua visível na moldura.
+                elements.insert(0, element);
+            }
+        }
         if data.state.is_locked {
             elements.extend(handlers::desktop_protocols::lock_surface_elements(
                 renderer,

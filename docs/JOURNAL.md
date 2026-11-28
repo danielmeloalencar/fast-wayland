@@ -3,6 +3,18 @@
 ## Template
 `### AAAA-MM-DD · @agente · <ID>` → o que foi feito · o que descobri · decisões · o que ficou pendente · comandos úteis.
 
+### 2026-11-27 · @opencode · M5-07 · proxy de decoração no compositor
+- Confirmado que o desalinhamento restante era estrutural: com `ack`, a diferença é `velocidade × latência` do circuito WebKit; fila maior e ack no mesmo rAF só reduziam o erro.
+- `CompositorHandler::commit` agora só chama `note_shell_commit` quando `BufferAssignment::NewBuffer` está presente. Commits de `set_input_region` (inclusive os antigos `sendHoles()` por quadro) não liberam geometria.
+- `start_move(frame?)` captura a moldura do plano do shell; o JS esconde o DOM e confirma com `proxy_serial`. O proxy só arma após o commit que pinta o hide (evita cópia fantasma) e passa a mover cliente e proxy na mesma chamada de ponteiro, sem IPC no caminho contínuo. `window:grab-end` restaura a moldura e usa `proxy_finish_serial` + o commit final para remover o proxy (timeout de 250 ms como fallback).
+- ADR-008 escrita, ADR-003 revisada, ARCHITECTURE/spec/ROADMAP/task atualizados. `cargo check -p fw-compositor --all-targets` verde.
+- Evidência sintética (`fw dev --grab-test foot` com WebKit): captura do proxy (serial 19), armado após ack+pintura do shell e remoção após pintura final. `scripts/check.sh` verde.
+- Usuário confirmou fluidez, mas relatou fantasma da moldura na posição antiga. O log mostrou `frame.hidden=false` durante o arrasto: `renderFrame()` reexibia a moldura a cada `patch`. Corrigido com `proxyHiding`, que impede o unhide até o `window:grab-end`.
+- Evidência da correção com `--grab-test`: `moldura durante grab sintético: hidden=true|left=200px` enquanto o proxy estava armado; `hidden` só volta a `false` no fim.
+- Usuário relatou que, com o DOM escondido, a decoração ficou invisível durante o arrasto. A captura anterior usava apenas a textura da superfície raiz; agora o compositor renderiza a árvore de superfícies do shell em uma textura offscreen recortada pela moldura, cobrindo também possíveis subsurfaces do WebKitGTK.
+- Evidência sintética após a mudança: `proxy de arrasto: 1 elemento(s) da árvore do shell, textura 696x528`, armado após ack+pintura e removido após a pintura final; `scripts/check.sh` verde.
+- **Validação visual do usuário (2026-11-28):** "ficou perfeitamente fluido agora" — decoração visível e colada ao `foot` durante o arrasto, sem fantasma na posição antiga e sem salto ao soltar. M5-07 concluída.
+
 ### 2026-11-27 · @opencode · ack autoriza a pintura do mesmo quadro
 - Feedback visual: restavam 10–20 px de separação em movimentos rápidos. O log mostrou 35–52 ms entre movimento e aplicação, mas apenas 2–5 ms entre ack e aplicação: o segundo rAF era o custo dominante.
 - O shell agora posiciona a moldura e envia o ack no mesmo rAF. O Rust continua exigindo um `wl_surface.commit` posterior ao ack, portanto o conteúdo não é liberado antes do commit da pintura; somente a espera de um quadro extra foi removida.

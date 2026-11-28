@@ -98,7 +98,7 @@ impl XdgShellHandler for FwState {
                 .get_pointer()
                 .map(|pointer| pointer.current_location())
                 .unwrap_or_default();
-            self.begin_grab(window, None, pointer);
+            self.begin_grab(window, None, pointer, None);
             if let Some(keyboard) = self.seat.get_keyboard() {
                 keyboard.set_focus(self, Some(surface.wl_surface().clone()), serial);
             }

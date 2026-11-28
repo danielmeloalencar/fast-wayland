@@ -47,7 +47,7 @@ export interface FwWindow {
   toggleFullscreen(): void;
   moveToWorkspace(id: string): void;
   setGeometry(rect: Rect): void;
-  startMove(): void;
+  startMove(frame?: Rect): void;
   startResize(edge: Edge): void;
 }
 
@@ -120,7 +120,20 @@ export function adaptWindows(state: DesktopState, client: IpcClient): FwWindow[]
         requestAnimationFrame(() => client.ack(serial));
       }
     },
-    startMove: () => command(client, "start_move", { id: wire.id }),
+    startMove: (frame?: Rect) =>
+      command(client, "start_move", {
+        id: wire.id,
+        ...(frame
+          ? {
+              frame: {
+                x: Math.round(frame.x),
+                y: Math.round(frame.y),
+                width: Math.round(frame.width),
+                height: Math.round(frame.height),
+              },
+            }
+          : {}),
+      }),
     startResize: (edge: Edge) => command(client, "start_resize", { id: wire.id, edge }),
   }));
 }

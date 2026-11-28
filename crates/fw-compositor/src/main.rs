@@ -8,6 +8,7 @@ mod config;
 mod crash;
 mod cursor;
 mod damage;
+mod drag_proxy;
 mod drm;
 mod grab;
 mod handlers;
@@ -623,10 +624,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         0 => {
                             data.state.focus_first_window();
                             if let Some(id) = data.state.first_window_id() {
-                                match data
-                                    .state
-                                    .dispatch_command("start_move", &json!({"id": id}))
-                                {
+                                let frame = data.state.first_window_geometry().map(|rect| {
+                                    json!({
+                                        "x": rect.loc.x,
+                                        "y": rect.loc.y - 34,
+                                        "width": rect.size.w,
+                                        "height": rect.size.h + 34,
+                                    })
+                                });
+                                let mut args = json!({"id": id});
+                                if let Some(frame) = frame {
+                                    args["frame"] = frame;
+                                }
+                                match data.state.dispatch_command("start_move", &args) {
                                     Ok(_) => tracing::info!("grab-test: start_move aceito"),
                                     Err(err) => {
                                         tracing::warn!("grab-test: start_move recusado: {err}");

@@ -218,7 +218,20 @@ export function TitleBar({ className, onDoubleClick, children }: TitleBarProps) 
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         if ((event.target as HTMLElement).closest("button")) return;
-        win.startMove();
+        const container = (event.currentTarget as HTMLElement).closest<HTMLElement>(
+          "[data-fw-window]",
+        );
+        const bounds = container?.getBoundingClientRect();
+        win.startMove(
+          bounds
+            ? {
+                x: bounds.left,
+                y: bounds.top,
+                width: bounds.width,
+                height: bounds.height,
+              }
+            : undefined,
+        );
       }}
     >
       {children}

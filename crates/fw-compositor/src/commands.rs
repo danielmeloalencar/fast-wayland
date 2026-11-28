@@ -66,6 +66,7 @@ pub enum Command {
     },
     StartMove {
         id: String,
+        frame: Option<crate::grab::Rect>,
     },
     StartResize {
         id: String,
@@ -195,6 +196,39 @@ fn unsigned(args: &Value, key: &'static str, max: u64) -> Result<u32, CommandErr
     u32::try_from(value).map_err(|_| CommandError::InvalidRange(key))
 }
 
+/// Retângulo opcional da decoração DOM, usado pelo proxy de arrasto (M5-07).
+fn optional_rect(
+    args: &Value,
+    key: &'static str,
+) -> Result<Option<crate::grab::Rect>, CommandError> {
+    let Some(value) = args.get(key) else {
+        return Ok(None);
+    };
+    let object = value.as_object().ok_or(CommandError::InvalidType(key))?;
+    let coordinate = |name: &'static str| -> Result<i32, CommandError> {
+        let value = object.get(name).ok_or(CommandError::MissingField(name))?;
+        let number = value.as_i64().ok_or(CommandError::InvalidType(name))?;
+        if !(-i64::from(MAX_COORD)..=i64::from(MAX_COORD)).contains(&number) {
+            return Err(CommandError::InvalidRange(name));
+        }
+        i32::try_from(number).map_err(|_| CommandError::InvalidRange(name))
+    };
+    let dimension = |name: &'static str| -> Result<i32, CommandError> {
+        let value = object.get(name).ok_or(CommandError::MissingField(name))?;
+        let number = value.as_u64().ok_or(CommandError::InvalidType(name))?;
+        if number == 0 || number > u64::from(MAX_SIZE) {
+            return Err(CommandError::InvalidRange(name));
+        }
+        i32::try_from(number).map_err(|_| CommandError::InvalidRange(name))
+    };
+    Ok(Some(crate::grab::Rect {
+        x: coordinate("x")?,
+        y: coordinate("y")?,
+        width: dimension("width")?,
+        height: dimension("height")?,
+    }))
+}
+
 /// Converte `name` + `args` num comando tipado e validado.
 // Tabela de comandos do protocolo: manter todos os nomes juntos facilita a
 // auditoria da superfície IPC.
@@ -271,7 +305,10 @@ pub fn parse_command(name: &str, args: &Value) -> Result<Command, CommandError> 
             key: string(args, "key", MAX_ID)?,
             value: json_value(args, "value")?,
         }),
-        "start_move" | "startMove" => Ok(Command::StartMove { id: id()? }),
+        "start_move" | "startMove" => Ok(Command::StartMove {
+            id: id()?,
+            frame: optional_rect(args, "frame")?,
+        }),
         "start_resize" | "startResize" => {
             let edge = string(args, "edge", 16)?;
             if crate::grab::Edge::parse(&edge).is_none() {
@@ -413,7 +450,7 @@ impl FwState {
             | Command::Resize { id, .. }
             | Command::MoveToWorkspace { id, .. }
             | Command::SetGeometry { id, .. }
-            | Command::StartMove { id }
+            | Command::StartMove { id, .. }
             | Command::StartResize { id, .. }
             | Command::SetUrgent { id, .. }
             | Command::SetAlwaysOnTop { id, .. } => id.clone(),
@@ -515,13 +552,13 @@ impl FwState {
                 let _ = height;
                 Ok(json!({"geometry_pending": serial, "x": x, "y": y}))
             }
-            Command::StartMove { .. } => {
+            Command::StartMove { frame, .. } => {
                 let pointer = self
                     .seat
                     .get_pointer()
                     .map(|pointer| pointer.current_location())
                     .unwrap_or_default();
-                self.begin_grab(window.clone(), None, pointer);
+                self.begin_grab(window.clone(), None, pointer, frame);
                 Ok(json!({"grab": "move", "id": id}))
             }
             Command::StartResize { edge, .. } => {
@@ -532,7 +569,7 @@ impl FwState {
                     .get_pointer()
                     .map(|pointer| pointer.current_location())
                     .unwrap_or_default();
-                self.begin_grab(window.clone(), Some(parsed), pointer);
+                self.begin_grab(window.clone(), Some(parsed), pointer, None);
                 Ok(json!({"grab": edge, "id": id}))
             }
             Command::SetUrgent { enabled, .. } => {
@@ -708,6 +745,39 @@ mod tests {
             parse_command(
                 "set_geometry",
                 &json!({"id": "w1", "x": 0, "y": 0, "width": 0, "height": 10, "serial": 1})
+            ),
+            Err(CommandError::InvalidRange("width"))
+        );
+    }
+
+    #[test]
+    fn parses_start_move_with_optional_frame() {
+        assert_eq!(
+            parse_command("start_move", &json!({"id": "w1"})),
+            Ok(Command::StartMove {
+                id: "w1".into(),
+                frame: None,
+            })
+        );
+        assert_eq!(
+            parse_command(
+                "startMove",
+                &json!({"id": "w1", "frame": {"x": 10, "y": 66, "width": 400, "height": 534}})
+            ),
+            Ok(Command::StartMove {
+                id: "w1".into(),
+                frame: Some(crate::grab::Rect {
+                    x: 10,
+                    y: 66,
+                    width: 400,
+                    height: 534,
+                }),
+            })
+        );
+        assert_eq!(
+            parse_command(
+                "start_move",
+                &json!({"id": "w1", "frame": {"x": 0, "y": 0, "width": 0, "height": 10}})
             ),
             Err(CommandError::InvalidRange("width"))
         );

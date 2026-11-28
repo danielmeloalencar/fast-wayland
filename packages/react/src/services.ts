@@ -203,18 +203,50 @@ export function useWindowGrab(): WindowGrab {
     id?: string;
   }>({ active: false, pointer: { x: 0, y: 0 }, outputId: "" });
   const callbacks = useRef<Array<() => void>>([]);
+  const proxyId = useRef<string | null>(null);
 
   useEffect(() => {
+    const setHidden = (id: string | null, hidden: boolean) => {
+      if (!id || typeof document === "undefined") return;
+      const element = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-fw-window]"),
+      ).find((candidate) => candidate.dataset.fwWindow === id);
+      if (element) element.hidden = hidden;
+    };
     const offStart = client.onEvent("window:grab", (data: unknown) => {
-      const value = data as { id?: unknown; pointer?: { x: number; y: number }; outputId?: unknown };
+      const value = data as {
+        id?: unknown;
+        pointer?: { x: number; y: number };
+        outputId?: unknown;
+        proxy?: unknown;
+        proxy_serial?: unknown;
+      };
+      const id = typeof value?.id === "string" ? value.id : undefined;
+      if (value?.proxy === true) {
+        // A moldura foi capturada pelo compositor; escondê-la antes do ack
+        // evita desenhar duas cópias durante o arrasto (M5-07).
+        proxyId.current = id ?? null;
+        setHidden(id ?? null, true);
+        const serial = value.proxy_serial;
+        if (typeof serial === "number" && typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => client.ack(serial));
+        }
+      }
       setGrab({
         active: true,
-        id: typeof value?.id === "string" ? value.id : undefined,
+        id,
         pointer: value?.pointer ?? { x: 0, y: 0 },
         outputId: typeof value?.outputId === "string" ? value.outputId : "",
       });
     });
-    const offEnd = client.onEvent("window:grab-end", () => {
+    const offEnd = client.onEvent("window:grab-end", (data: unknown) => {
+      const value = data as { proxy_finish_serial?: unknown };
+      setHidden(proxyId.current, false);
+      proxyId.current = null;
+      const serial = value?.proxy_finish_serial;
+      if (typeof serial === "number" && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => client.ack(serial));
+      }
       const pending = callbacks.current.splice(0);
       for (const callback of pending) callback();
       setGrab({ active: false, pointer: { x: 0, y: 0 }, outputId: "" });

@@ -130,6 +130,7 @@ pub fn init_winit(
                     }
                     // ADR-003: aplicar no commit do plano do shell, nunca antes do ack.
                     state.apply_pending_geometry();
+                    state.tick_proxy();
                     let size = backend.window_size();
                     let damage = Rectangle::from_size(size);
                     let pointer = state
@@ -139,18 +140,20 @@ pub fn init_winit(
                         .unwrap_or_default();
                     let output_geometry = state.space.output_geometry(&output).unwrap_or_default();
                     let scale = output.current_scale().fractional_scale();
-                    // Com a sessão bloqueada, nenhuma janela de cliente é desenhada.
-                    let spaces: Vec<&smithay::desktop::Space<smithay::desktop::Window>> =
-                        if state.is_locked {
-                            Vec::new()
-                        } else {
-                            vec![&state.space]
-                        };
 
                     {
                         let bound = backend.bind();
                         match bound {
                             Ok((renderer, mut framebuffer)) => {
+                                state.capture_drag_proxy(renderer);
+                                // Com a sessão bloqueada, nenhuma janela de cliente é desenhada.
+                                let spaces: Vec<
+                                    &smithay::desktop::Space<smithay::desktop::Window>,
+                                > = if state.is_locked {
+                                    Vec::new()
+                                } else {
+                                    vec![&state.space]
+                                };
                                 let mut elements = cursor::cursor_elements(
                                     renderer,
                                     &mut state.cursor_theme,
@@ -159,6 +162,14 @@ pub fn init_winit(
                                     output_geometry,
                                     scale,
                                 );
+                                if let Some(proxy) = state.drag_proxy.as_ref() {
+                                    if let Some(element) =
+                                        proxy.render_element(output_geometry.loc, scale)
+                                    {
+                                        // Abaixo do cursor: o ponteiro continua visível na moldura.
+                                        elements.insert(0, element);
+                                    }
+                                }
                                 if state.is_locked {
                                     elements.extend(
                                         handlers::desktop_protocols::lock_surface_elements(

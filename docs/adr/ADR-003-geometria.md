@@ -44,3 +44,9 @@ Limitação: não foi possível gravar em câmera lenta (sem ferramenta de captu
 - O WebKit escreve o DOM e envia o ack no mesmo `requestAnimationFrame`. Esperar um segundo rAF adicionava um quadro inteiro de atraso ao conteúdo. O compositor não aplica nem no request nem no ack: `CompositorHandler::commit` reconhece a raiz do shell e só então torna a posição elegível, garantindo que o ack autorize o commit da pintura recém-agendada, com timeout de 24 ms para shell ocioso e aplicação forçada da posição final em `window:grab-end`.
 - Patches do modelo não reposicionam a moldura durante o grab; ela segue somente os eventos `window:grab`, evitando que uma confirmação antiga desfaça uma posição mais recente.
 - Evidência automatizada: 9 testes da fila e `scripts/check.sh` verdes. Com `fw dev --grab-test foot gnome-calculator`, os seriais 2 e 3 foram aplicados após ack+commit em 57,977 ms e 71,336 ms. A ausência de separação visual ainda requer o aceite humano em M9-03/HW-10.
+
+## Proxy de arrasto (2026-11-27, M5-07)
+
+- O circuito ack+commit continua sendo a base para `setGeometry` discreto e para o fallback de `move` sem retângulo de moldura. Para `move` com decoração desenhada pelo shell, porém, ele foi substituído pelo proxy descrito em ADR-008: cliente e moldura passam a ser movidos pelo compositor no mesmo frame.
+- O gate de commit foi corrigido: apenas commits com `BufferAssignment::NewBuffer` contam como autorização de pintura. Um `set_input_region` executado a cada quadro de grab não pode mais liberar a geometria pending antes da nova pintura do DOM.
+- O ack do proxy usa a mesma ponte `Message::Ack`, mas com serial dedicado; por isso não é confundido com os seriais da fila transacional. Tanto o armado quanto a remoção do proxy esperam um commit com buffer novo posterior ao ack, evitando cópia fantasma no início e buraco no fim do arrasto.

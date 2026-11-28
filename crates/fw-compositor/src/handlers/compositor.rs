@@ -11,8 +11,8 @@ use smithay::{
     wayland::{
         buffer::BufferHandler,
         compositor::{
-            get_parent, is_sync_subsurface, CompositorClientState, CompositorHandler,
-            CompositorState,
+            get_parent, is_sync_subsurface, with_states, BufferAssignment, CompositorClientState,
+            CompositorHandler, CompositorState, SurfaceAttributes,
         },
         shm::{ShmHandler, ShmState},
     },
@@ -37,13 +37,26 @@ impl CompositorHandler for FwState {
     fn commit(&mut self, surface: &WlSurface) {
         // Um buffer commitado pode ter mudado a imagem de qualquer superfície.
         self.needs_redraw = true;
+        // `on_commit_buffer_handler` consome o `NewBuffer` do estado atual;
+        // capturá-lo antes permite distinguir pintura de commits que só mudam
+        // input region/dimensionamento (M5-07).
+        let has_new_buffer = with_states(surface, |states| {
+            matches!(
+                states
+                    .cached_state
+                    .get::<SurfaceAttributes>()
+                    .current()
+                    .buffer,
+                Some(BufferAssignment::NewBuffer(_))
+            )
+        });
         on_commit_buffer_handler::<Self>(surface);
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
         if self.is_shell_surface(&root) {
-            self.note_shell_commit();
+            self.note_shell_commit(has_new_buffer);
         }
         if !is_sync_subsurface(surface) {
             if let Some(window) = self

@@ -88,6 +88,7 @@ Racional: o diferencial do projeto é a ponte Rust↔WebKit↔JS; ela ainda não
 - [x] M5-04 · Políticas de foco, urgência, alt-tab (API), always-on-top · M5-03 · eventos documentados · ✔ evidência: tasks/M5-04.md
 - [ ] M5-05 · Overview/Mission Control com `WindowLayer scale` + `mirror` · M3-05 · DnD janela→workspace
 - [ ] M5-06 · **Gate G2:** `examples/north-star-demo` = código de `north-star.md` (sem mudar API) em hardware real · M4-04,M4-05,M4-10,M5-04 · demonstração registrada
+- [x] M5-07 · Proxy de decoração no compositor para `move` sem desalinhamento por velocidade · M5-02 · cliente e moldura no mesmo frame em arrasto rápido; gate de commit exige buffer novo; ADR-008 · ✔ evidência: tasks/M5-07.md
 
 ## M6 — Serviços de desktop
 - [x] M6-01 · Apps: índice .desktop, ícones (tema), fuzzy, lançamento via systemd scope · M2-03 · `useApps` <30 ms/8 resultados · ✔ evidência: tasks/M6-01.md

@@ -9,6 +9,7 @@ use std::{
 };
 
 use smithay::{
+    backend::renderer::gles::GlesRenderer,
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{
         keyboard::XkbConfig,
@@ -28,7 +29,7 @@ use smithay::{
             DisplayHandle, Resource,
         },
     },
-    utils::{Logical, Point, Serial, Size, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, Serial, Size, SERIAL_COUNTER},
     wayland::{
         compositor::{with_states, CompositorClientState, CompositorState, SurfaceAttributes},
         cursor_shape::CursorShapeManagerState,
@@ -109,6 +110,8 @@ pub struct FwState {
     pub client_count: usize,
     /// Transações de geometria em voo (ADR-003): aplicadas após ack e commit do shell.
     pub tx: crate::tx::TxQueue<Window>,
+    /// Proxy da moldura durante um `move` (M5-07): cliente e decoração andam juntos.
+    pub drag_proxy: Option<crate::drag_proxy::DragProxy>,
     /// Configure xdg pendente de ack do cliente (resize programático).
     pub pending_xdg_resize: Option<(WlSurface, Serial)>,
     /// Superfície cujo ack acabou de chegar; usada para medir a nova geometria no commit.
@@ -329,6 +332,7 @@ impl FwState {
             persisted: persisted.persisted,
             shared: persisted.shared,
             grab: None,
+            drag_proxy: None,
             saved_geometry: HashMap::new(),
             urgent_windows: HashSet::new(),
             always_on_top: HashSet::new(),
@@ -671,6 +675,12 @@ impl FwState {
         self.first_client()?
             .toplevel()
             .map(|toplevel| format!("{:?}", toplevel.wl_surface().id()))
+    }
+
+    /// Geometria da primeira janela cliente (usada pelo `--grab-test`).
+    pub fn first_window_geometry(&self) -> Option<Rectangle<i32, Logical>> {
+        let window = self.first_client()?;
+        self.space.element_geometry(&window)
     }
 
     /// Notifica atividade ao protocolo `ext-idle-notify` (M1-08).
@@ -1137,7 +1147,24 @@ impl FwState {
     }
 
     /// Registra um ack cumulativo; a aplicação espera um commit posterior do shell.
+    ///
+    /// Seriais do proxy de arrasto são consumidos aqui para não competirem com
+    /// a fila transacional: o ack do DOM escondido autoriza o movimento imediato.
     pub fn ack_pending_serial(&mut self, serial: u32) -> bool {
+        if let Some(proxy) = self.drag_proxy.as_mut() {
+            if proxy.serial == serial {
+                proxy.note_arm_ack();
+                self.invalidate();
+                tracing::debug!("ack IPC serial={serial} registrado; aguardando pintura do shell");
+                return true;
+            }
+            if proxy.finish_serial == Some(serial) {
+                proxy.note_finish_ack();
+                self.invalidate();
+                tracing::debug!("ack IPC serial={serial} registrado; aguardando pintura final");
+                return true;
+            }
+        }
         let matches = self.tx.ack(serial, Instant::now());
         if matches {
             // Garante uma oportunidade de aplicar mesmo com o shell ocioso.
@@ -1150,10 +1177,89 @@ impl FwState {
         matches
     }
 
+    /// Remove o proxy se o JS não confirmou a restauração do DOM a tempo.
+    pub fn tick_proxy(&mut self) {
+        let expired = self
+            .drag_proxy
+            .as_ref()
+            .is_some_and(|proxy| proxy.should_finish(Instant::now()));
+        if expired {
+            self.drag_proxy = None;
+            self.invalidate();
+            tracing::info!("proxy de arrasto removido após pintura final");
+        }
+    }
+
+    /// Descarta o proxy e volta ao caminho transacional se a captura falhar.
+    fn abort_drag_proxy(&mut self) {
+        self.drag_proxy = None;
+        let Some(grab) = self.grab.as_ref() else {
+            return;
+        };
+        let id = grab
+            .window
+            .toplevel()
+            .map(|toplevel| Self::surface_id(toplevel.wl_surface()))
+            .unwrap_or_default();
+        let output = self
+            .space
+            .outputs()
+            .next()
+            .map(|output| output.name().clone())
+            .unwrap_or_default();
+        let pointer = grab.pointer;
+        let mode = grab.edge.map_or("move", crate::grab::Edge::as_str);
+        self.queue_event(
+            "window:grab",
+            serde_json::json!({
+                "id": id,
+                "mode": mode,
+                "pointer": {"x": pointer.x, "y": pointer.y},
+                "output": output,
+            }),
+        );
+        tracing::warn!("proxy de arrasto falhou; usando geometria transacional");
+        self.invalidate();
+    }
+
     /// Aplica a geometria junto com o buffer novo do shell, no próximo redraw.
-    pub fn note_shell_commit(&mut self) {
+    ///
+    /// Commits que só mudam região de input/dimensionamento não pintam pixels e
+    /// não podem liberar a transação: isso causava aplicação prematura (M5-07).
+    pub fn note_shell_commit(&mut self, has_new_buffer: bool) {
+        if !has_new_buffer {
+            return;
+        }
         self.tx.note_shell_commit();
         self.apply_pending_geometry();
+        let armed_now = {
+            let Some(proxy) = self.drag_proxy.as_mut() else {
+                return;
+            };
+            let was_armed = proxy.armed;
+            proxy.note_shell_paint();
+            !was_armed && proxy.armed
+        };
+        if armed_now {
+            self.apply_proxy_target();
+            tracing::info!("proxy de arrasto armado após ack + pintura do shell");
+        }
+    }
+
+    /// Move o cliente para a posição mais recente do proxy, se ele estiver armado.
+    fn apply_proxy_target(&mut self) {
+        let Some(proxy) = self.drag_proxy.as_ref() else {
+            return;
+        };
+        if !proxy.armed {
+            return;
+        }
+        let Some(grab) = self.grab.as_ref() else {
+            return;
+        };
+        self.space
+            .map_element(grab.window.clone(), proxy.target, true);
+        self.sync_model();
     }
 
     /// `true` se `surface` é a superfície raiz do shell host privilegiado.
@@ -1162,6 +1268,91 @@ impl FwState {
             .as_ref()
             .and_then(Window::toplevel)
             .is_some_and(|toplevel| toplevel.wl_surface() == surface)
+    }
+
+    /// Captura a moldura do plano do shell antes de escondê-la no DOM.
+    ///
+    /// Chamado no redraw com o renderizador já vinculado. A textura capturada
+    /// é recortada pelo retângulo informado pelo JS e passa a ser desenhada
+    /// pelo compositor, junto com o cliente, até o DOM voltar a pintar (M5-07).
+    pub fn capture_drag_proxy(&mut self, renderer: &mut GlesRenderer) {
+        if !self
+            .drag_proxy
+            .as_ref()
+            .is_some_and(|proxy| proxy.pending_capture)
+        {
+            return;
+        }
+        let Some(shell) = self.shell_window.clone() else {
+            self.abort_drag_proxy();
+            return;
+        };
+        let Some(surface) = shell.toplevel().map(|t| t.wl_surface().clone()) else {
+            self.abort_drag_proxy();
+            return;
+        };
+        let Some(shell_geometry) = self.space.element_geometry(&shell) else {
+            self.abort_drag_proxy();
+            return;
+        };
+        let frame_rect = self
+            .drag_proxy
+            .as_ref()
+            .map(|proxy| proxy.frame_rect)
+            .unwrap_or_default();
+        let texture = match crate::drag_proxy::render_frame_texture(
+            renderer,
+            &surface,
+            frame_rect,
+            shell_geometry.loc,
+        ) {
+            Ok(texture) => texture,
+            Err(err) => {
+                tracing::warn!("proxy de arrasto: falha ao renderizar moldura: {err:?}");
+                self.abort_drag_proxy();
+                return;
+            }
+        };
+
+        let serial = match self.drag_proxy.as_mut() {
+            Some(proxy) => {
+                proxy.capture(renderer, texture);
+                proxy.serial
+            }
+            None => return,
+        };
+        let info = self.grab.as_ref().map(|grab| {
+            let id = grab
+                .window
+                .toplevel()
+                .map(|toplevel| Self::surface_id(toplevel.wl_surface()))
+                .unwrap_or_default();
+            let output = self
+                .space
+                .outputs()
+                .next()
+                .map(|output| output.name().clone())
+                .unwrap_or_default();
+            (id, output, grab.pointer)
+        });
+        let Some((id, output, pointer)) = info else {
+            self.abort_drag_proxy();
+            return;
+        };
+        self.queue_event(
+            "window:grab",
+            serde_json::json!({
+                "id": id,
+                "mode": "move",
+                "pointer": {"x": pointer.x, "y": pointer.y},
+                "output": output.clone(),
+                "outputId": output,
+                "proxy": true,
+                "proxy_serial": serial,
+            }),
+        );
+        tracing::info!("proxy de arrasto capturado; serial de armado={serial}");
+        self.invalidate();
     }
 
     /// Aplica as transações prontas (ack + commit posterior, ou timeout).
@@ -1227,11 +1418,16 @@ impl FwState {
     }
 
     /// Inicia um grab de mover/redimensionar (M5-02).
+    ///
+    /// `frame` é o retângulo da decoração DOM informado pelo shell. Quando é
+    /// válido num `move`, o compositor prepara o proxy e só avisa o JS depois
+    /// de capturar a textura (M5-07).
     pub fn begin_grab(
         &mut self,
         window: Window,
         edge: Option<crate::grab::Edge>,
         pointer: Point<f64, Logical>,
+        frame: Option<crate::grab::Rect>,
     ) {
         let geometry = self.space.element_geometry(&window).unwrap_or_default();
         let id = window
@@ -1249,6 +1445,36 @@ impl FwState {
                 height: geometry.size.h,
             },
         });
+        self.invalidate();
+
+        let proxy_frame = if edge.is_none() {
+            frame.filter(|rect| {
+                let client_right = i64::from(geometry.loc.x) + i64::from(geometry.size.w);
+                let client_bottom = i64::from(geometry.loc.y) + i64::from(geometry.size.h);
+                rect.width > 0
+                    && rect.height > 0
+                    && i64::from(rect.x) <= i64::from(geometry.loc.x)
+                    && i64::from(rect.y) <= i64::from(geometry.loc.y)
+                    && i64::from(rect.x) + i64::from(rect.width) >= client_right
+                    && i64::from(rect.y) + i64::from(rect.height) >= client_bottom
+            })
+        } else {
+            None
+        };
+        if let Some(rect) = proxy_frame {
+            let frame_rect =
+                Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into());
+            let serial = u32::from(SERIAL_COUNTER.next_serial());
+            self.drag_proxy = Some(crate::drag_proxy::DragProxy::new(
+                frame_rect,
+                geometry.loc,
+                serial,
+            ));
+            tracing::info!("grab iniciado: {id} move com proxy (serial={serial})");
+            return;
+        }
+
+        self.drag_proxy = None;
         self.queue_event(
             "window:grab",
             serde_json::json!({
@@ -1283,6 +1509,17 @@ impl FwState {
             },
             Some(edge) => crate::grab::resize(grab.geometry, edge, dx, dy, 80),
         };
+        // M5-07: com proxy ativo, cliente e moldura andam no mesmo caminho do
+        // compositor. Nenhum evento IPC ou ack entra no caminho contínuo.
+        if let Some(proxy) = self.drag_proxy.as_mut() {
+            proxy.set_target((next.x, next.y).into());
+            if proxy.armed {
+                self.space
+                    .map_element(grab.window.clone(), (next.x, next.y), true);
+                self.invalidate();
+            }
+            return;
+        }
         let id = grab
             .window
             .toplevel()
@@ -1323,11 +1560,21 @@ impl FwState {
         let Some(grab) = self.grab.take() else {
             return;
         };
-        // A posição final vale mesmo que o JS ainda não tenha confirmado.
-        if !self.tx.is_empty() {
-            self.tx.force_ready(Instant::now());
-            self.apply_pending_geometry();
-        }
+        let finish_serial = if let Some(proxy) = self.drag_proxy.as_mut() {
+            // Aplica a posição final mesmo se o ack de armado nunca chegou.
+            self.space
+                .map_element(grab.window.clone(), proxy.target, true);
+            let serial = u32::from(SERIAL_COUNTER.next_serial());
+            proxy.request_finish(serial);
+            Some(serial)
+        } else {
+            // A posição final vale mesmo que o JS ainda não tenha confirmado.
+            if !self.tx.is_empty() {
+                self.tx.force_ready(Instant::now());
+                self.apply_pending_geometry();
+            }
+            None
+        };
         let geometry = self
             .space
             .element_geometry(&grab.window)
@@ -1345,6 +1592,7 @@ impl FwState {
                     "x": geometry.loc.x, "y": geometry.loc.y,
                     "width": geometry.size.w, "height": geometry.size.h
                 },
+                "proxy_finish_serial": finish_serial,
             }),
         );
         tracing::info!("grab encerrado: {id}");

@@ -44,7 +44,8 @@ interface WindowState {
   focus(): void; close(): void; minimize(): void; toggleMaximize(): void;
   toggleFullscreen(): void; moveToWorkspace(id: string): void;
   setGeometry(r: Rect): void;                    // (proposta) usado por snap/layouts
-  startMove(): void; startResize(edge: Edge): void;
+  // frame opcional habilita o proxy do compositor (ADR-008); ausência usa ADR-003
+  startMove(frame?: Rect): void; startResize(edge: Edge): void;
 }
 interface Workspace    { id; index; name; outputId; focus(); rename(n); remove(); }
 interface Output       { id; name; width; height; scale; primary; workArea: Rect; setScale(s); }
